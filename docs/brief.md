@@ -143,7 +143,7 @@ Today is Tuesday, 22 December 2026, in the time zone America/Sao_Paulo. Ana has 
 
 **DuckDB**
 
-- Use the package `@duckdb/node-api`. Tested on 22 December 2026 with version 2.0.1-r.2 in a fresh kit project on Linux: it installs with the kit's `ignore-scripts=true`, and types, lint, unit tests and mutation testing run with it. On a Mac with Apple silicon and Node 26, it installs and can write, close and read again.
+- Use the package `@duckdb/node-api`. Tested on 22 December 2026 with version 2.0.1-r.2 in a fresh kit project on Linux: it installs with the kit's `ignore-scripts=true`, and types, lint, unit tests and mutation testing run with it. On a Mac with Apple silicon and Node 26, it installs and can write, close and read again. The project waits 7 days before it takes a new package version (`.npmrc`), and 2.0.1-r.2 came out on 21 December. So install `2.0.1-r.1`, which passed the same Mac test, or wait until 28 December.
 - While the bot runs, no other process can open the file, not even to read. So reports and backups must happen inside the bot.
 - It is made for analysis, not for many small writes. With a few people that does not matter. Keep all database code behind one small module, so that it can be replaced.
 - Store money as whole cents in `BIGINT`. It comes back as a JavaScript `BigInt`.
