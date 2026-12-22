@@ -1,0 +1,17 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    groups:
+      dev: { dependency-type: development }
+    ignore: # typescript-eslint and eslint-plugin-sonarjs do not support TypeScript 7 yet. Remove this when they do.
+      - { dependency-name: typescript, update-types: ['version-update:semver-major'] }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    labels: [dependencies, factory-change]
+    groups:
+      actions: { patterns: ['*'] }

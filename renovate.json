@@ -1,0 +1,5 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Off on purpose: the factory kit updates this repo with Dependabot (.github/dependabot.yml).",
+  "enabled": false
+}

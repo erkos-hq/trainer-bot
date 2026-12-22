@@ -1,0 +1,10 @@
+node_modules/
+coverage/
+reports/
+.stryker-tmp/
+.env
+.env.*
+.factory/
+.claude/worktrees/
+.claude/settings.local.json
+*.duckdb*
