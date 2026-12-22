@@ -1,0 +1,18 @@
+{
+  "url": "https://github.com/orgs/erkos-hq/projects/1",
+  "projectId": "PVT_kwDOE1NHq84Bw0et",
+  "statusFieldId": "PVTSSF_lADOE1NHq84Bw0etzhuvPkE",
+  "columns": {
+    "Backlog": "f75ad846",
+    "Rethink": "e576d1f6",
+    "Design": "fd05c8f3",
+    "Approve spec": "220f06e1",
+    "Ready": "3523c507",
+    "Red": "41570c7a",
+    "Green": "c6267b65",
+    "Review": "f5116495",
+    "QA": "8f8e9ddc",
+    "Approve merge": "1bc0da7c",
+    "Done": "98236657"
+  }
+}
