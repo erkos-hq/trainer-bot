@@ -76,10 +76,21 @@ const EVENT_RULES: FormRules = {
 };
 const PRIVATE_PART_RULES: FormRules = { text: isText, message: isText };
 
-/** Make a value safe to print: as JSON, without control characters, and not longer than 80 characters. */
+/** A character above U+FFFF has two UTF-16 units, and each gets its own code. `split` takes them apart. */
+function codeOf(character: string): string {
+  return character
+    .split('')
+    .map((unit) => `\\u${unit.charCodeAt(0).toString(16).padStart(4, '0')}`)
+    .join('');
+}
+
+/**
+ * Make a value safe to print: as JSON, not longer than 80 characters, and with the code in place of control characters,
+ * invisible characters for formatting, and the line and paragraph separators.
+ */
 export function quote(value: unknown): string {
   const json = value === undefined ? 'undefined' : JSON.stringify(value);
-  return json.replace(/\p{Cc}/gu, (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`).slice(0, 80);
+  return json.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, codeOf).slice(0, 80);
 }
 
 /** The chat as JSON for the model, with weekdays and a calendar, so that it does not have to count days. */
@@ -91,7 +102,7 @@ export function describeChat(chat: Chat): string {
     trainer: chat.trainer,
     students: chat.students,
     calendar: calendarAround(chat.now),
-    plan: chat.plan,
+    plan: chat.plan.map(({ students, weekday, time }) => ({ students, weekday, time })),
     earlierMessages: chat.earlierMessages.map(describe),
     newMessages: chat.newMessages.map(describe),
   });
@@ -113,10 +124,17 @@ export function checkAnswer(reply: ModelReply, chat: Chat): Reading {
   return problem === null ? { usable: true, events: repaired, hide } : { usable: false, reason: problem };
 }
 
-/** Read one chat. A chat with a mistake is refused before the model is asked. */
+/** The reading of a chat without a new message from a person. A new object each time, because the caller could change it. */
+function nothingNew(): Reading {
+  const event: ChatEvent = { result: 'nothing', person: null, classAt: null, cancelledBy: null, amount: null, month: null, proof: null, ask: null };
+  return { usable: true, events: [event], hide: [] };
+}
+
+/** Read one chat. A chat with a mistake is refused before the model is asked. It is not asked if no person wrote something new. */
 export async function readChat(chat: Chat, model: Model): Promise<Reading> {
   const problem = findChatProblem(chat);
   if (problem !== null) throw new Error(`The chat cannot be read: ${problem}`);
+  if (chat.newMessages.every(({ from }) => from === BOT)) return nothingNew();
 
   const reply = await model({ instructions: INSTRUCTIONS, chat: describeChat(chat), format: ANSWER_FORMAT });
   return checkAnswer(reply, chat);
@@ -185,7 +203,7 @@ function findChatProblem({ now, trainer, students, plan, earlierMessages, newMes
   );
 }
 
-// Points 1 and 2 of the spec: the form of the answer.
+// Points 1 and 2 of design 0001: the form of the answer.
 
 function isText(value: unknown): boolean {
   return typeof value === 'string';
