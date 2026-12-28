@@ -17,14 +17,15 @@ The reviews of card #1 left seven gaps. This card closes six of them before the 
 
 This document says everything about what changes, and describes the rest of the reader only as far as needed, under "How the reader works today". For what stays the same, read the code and design 0001. Where this document differs from design 0001, this document applies.
 
-The card has seven criteria. Goals G1 to G6 cover the first six. In four places the owner decided differently from the card:
+The card has seven criteria. Goals G1 to G6 cover the first six. In three places the owner decided differently from the card:
 
 | Criterion | The card | This design |
 | :- | :- | :- |
 | 2 | Refuse a key with a character that a header cannot carry | Refuse a key with any character outside visible ASCII, for example `é` |
 | 5 | Show characters that reverse the text direction as their code | Do the same for all invisible formatting characters |
 | 6 | Do not call Claude if there is no new message | Also do not call it if all new messages are from the bot |
-| 7 | Refuse an answer that has the same payment twice | Keep both payments. Card #18 has to ask the trainer if it was one payment or two, see the [note on that card](https://github.com/erkos-hq/trainer-bot/issues/18#issuecomment-8163515823) |
+
+The card first asked to refuse an answer that has the same payment twice. The owner changed criterion 7 on 28 December 2026, during the review of this design: both payments stay in the reading, and card #18 has to ask the trainer if it was one payment or two, see the [note on that card](https://github.com/erkos-hq/trainer-bot/issues/18#issuecomment-8163515823).
 
 ### Words used in this document
 
@@ -344,7 +345,7 @@ The reader always asks Claude. Card #7, which connects the reader to the groups 
 
 ### Alternative H: Refuse the whole answer if it has two equal payments
 
-*   **Pros**: It is the exact wording of the card. The answer shows that the model may have misread the chat, so its other events are less certain too.
+*   **Pros**: It is what the card first asked for, before the owner changed criterion 7. The answer shows that the model may have misread the chat, so its other events are less certain too.
 *   **Cons**: A true message such as `mandei dois pix de 100, e hoje não vou` is refused, and the cancellation is lost with it. The bot then has to ask Ana. The brief says that the time of her final reply decides if a cancellation was in time, so a late reply can cost her the class.
 *   **Reason for Rejection**: Rejected by author: the trainer confirms every payment anyway, so a repeated one is no reason to lose the rest of the answer. This was the choice in the first draft.
 
