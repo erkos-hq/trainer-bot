@@ -18,6 +18,7 @@ const KEY = 'test-key';
 const request: ModelRequest = { instructions: 'read this', chat: '{}', format: { type: 'object' } };
 
 const NO_KEY = 'The API key is missing. Put it in ANTHROPIC_API_KEY.';
+const BAD_KEY = 'The API key has a character that does not belong there, such as a space, a line break, an accent or an invisible character. Paste it into ANTHROPIC_API_KEY again. If you no longer have it, create a new key in the Claude Console.';
 const NO_NETWORK = 'Claude could not be reached, or something else answered. Check the internet connection.';
 const TOO_LONG = 'Claude took too long to answer. Try again later.';
 const KEY_REFUSED = 'Claude refused the API key. Check it in the Claude Console.';
@@ -57,6 +58,24 @@ function thrownBy(action: () => unknown): unknown {
 function expectUnavailable(error: unknown, message: string): void {
   expect(error).toBeInstanceOf(ModelUnavailable);
   expect(error).toMatchObject({ name: 'ModelUnavailable', message });
+}
+
+/** Runs the action and gives the name of every environment variable that was read while it ran. */
+async function variablesReadBy(action: () => Promise<void>): Promise<Set<string>> {
+  const names = new Set<string>();
+  const real = process.env;
+  process.env = new Proxy(real, {
+    get: (target, name) => {
+      names.add(String(name));
+      return Reflect.get(target, name) as unknown;
+    },
+  });
+  try {
+    await action();
+  } finally {
+    process.env = real;
+  }
+  return names;
 }
 
 beforeEach(() => {
@@ -278,12 +297,65 @@ describe('the key', () => {
     { given: 'empty', key: '', saved: undefined },
     { given: 'missing, but the environment has one', key: undefined, saved: 'other-one' },
     { given: 'empty, but the environment has one', key: '', saved: 'other-one' },
+    { given: 'only spaces', key: '   ', saved: undefined },
+    { given: 'only tabs', key: '\t\t', saved: undefined },
+    { given: 'only line breaks', key: '\r\n\n', saved: undefined },
+    { given: 'blank, but the environment has one', key: ' \n', saved: 'other-one' },
   ])('is refused before anything is sent if it is $given (S4)', ({ key, saved }) => {
     vi.stubEnv('ANTHROPIC_API_KEY', saved);
     const { fetch, requests } = fakeFetch(() => goodAnswer('the answer'));
 
     expectUnavailable(thrownBy(() => createClaude(key, MODELS.haiku, fetch)), NO_KEY);
     expect(requests).toHaveLength(0);
+  });
+
+  // The header alone proves nothing for a line break after the key, because the header loses it by itself.
+  it.each([
+    { around: 'a line break after it', key: 'test-key\n' },
+    { around: 'a Windows line break after it', key: 'test-key\r\n' },
+    { around: 'a space before it', key: ' test-key' },
+    { around: 'U+FEFF, a tab and U+00A0 around it', key: '\ufeff\ttest-key\u00a0' },
+  ])('is cleaned before it is sent and before it is replaced in an error, if it has $around (S16)', async ({ key }) => {
+    const { fetch, requests } = fakeFetch(() => errorAnswer(400, 'key test-key is not valid'));
+
+    const error = await failureOf(createClaude(key, MODELS.haiku, fetch));
+
+    expect(theOnly(requests).headers.get('authorization')).toBe('Bearer test-key');
+    expectUnavailable(error, requestRefused(400, 'key [key] is not valid'));
+    expect(inspect(error, { depth: null, showHidden: true })).not.toContain(KEY);
+  });
+
+  // The wrong character comes after test-key and never in its middle, because then the last check would always pass.
+  const wrongInside = [
+    { what: 'a line break', character: '\n' },
+    { what: 'a space', character: ' ' },
+    { what: 'the control character U+007F', character: '\u007f' },
+    { what: 'a no-break space', character: '\u00a0' },
+    { what: 'a letter with an accent', character: 'é' },
+    { what: 'a zero-width space', character: '\u200b' },
+    { what: 'an emoji', character: '\u{1f4aa}' },
+  ].map(({ what, character }) => ({ what: `${what} inside`, key: `test-key${character}30` }));
+
+  it.each([
+    ...wrongInside,
+    { what: 'a zero-width space at its end', key: 'test-key\u200b' }, // trim() does not remove it.
+  ])('is refused before anything is sent, and is not in the error, if it has $what (S17)', ({ key }) => {
+    const { fetch, requests } = fakeFetch(() => goodAnswer('the answer'));
+
+    const error = thrownBy(() => createClaude(key, MODELS.haiku, fetch));
+
+    expectUnavailable(error, BAD_KEY);
+    expect(requests).toHaveLength(0);
+    expect(inspect(error, { depth: null, showHidden: true })).not.toContain(KEY);
+  });
+
+  it('is sent as it is if it has all 94 visible ASCII characters (S17)', async () => {
+    const key = Array.from({ length: 94 }, (_, i) => String.fromCharCode(0x21 + i)).join('');
+    const { fetch, requests } = fakeFetch(() => goodAnswer('the answer'));
+
+    await createClaude(key, MODELS.haiku, fetch)(request);
+
+    expect(theOnly(requests).headers.get('authorization')).toBe(`Bearer ${key}`);
   });
 
   it('is the only one that is sent, even if the environment has others (S4)', async () => {
@@ -332,5 +404,55 @@ describe('the key', () => {
       expect(headers.get('authorization')).toBe('Bearer test-key');
       expect([...headers.values()].join('\n')).not.toContain('other-one');
     }));
+  });
+});
+
+describe('the environment', () => {
+  it('cannot make a call start a trace, even if it asks for the content in traces (S18)', async () => {
+    vi.stubEnv('ANTHROPIC_OPEN_TELEMETRY', 'true');
+    vi.stubEnv('ANTHROPIC_OPEN_TELEMETRY_PROPAGATION', 'true');
+    vi.stubEnv('ANTHROPIC_OPEN_TELEMETRY_TRACES_CONTENT_MODE', 'content');
+    vi.stubEnv('ANTHROPIC_OPEN_TELEMETRY_TRACES_MAX_CONTENT_BYTES', '1000000');
+    // It is installed because Anthropic's package needs it. Loaded here, so that only this test fails if it is gone.
+    const { trace } = await import('@opentelemetry/api');
+    const startSpan = vi.fn(() => trace.wrapSpanContext({ traceId: '1'.repeat(32), spanId: '1'.repeat(16), traceFlags: 1 }));
+    const startActiveSpan = vi.fn();
+    const { fetch, requests } = fakeFetch(() => goodAnswer('the answer'));
+
+    // false means that another collector is there, and then this one would see nothing.
+    expect(trace.setGlobalTracerProvider({ getTracer: () => ({ startSpan, startActiveSpan }) })).toBe(true);
+    try {
+      await createClaude(KEY, MODELS.haiku, fetch)(request);
+    } finally {
+      trace.disable();
+    }
+
+    expect(requests).toHaveLength(1);
+    expect(startSpan).not.toHaveBeenCalled();
+    expect(startActiveSpan).not.toHaveBeenCalled();
+  });
+
+  // If this test fails, a new version of Anthropic's package reads another variable. Find out what the variable does,
+  // set it in code if it could give away the key or a chat, and only then add it here, with a comment that says what it does.
+  it('is read only for the variables in this list (S23)', async () => {
+    // Made before the watching starts: at the first Response, Node loads its own code for fetch and can read FORCE_COLOR.
+    const good = goodAnswer('the answer');
+    const refusal = errorAnswer(400, 'model not found');
+    const working = fakeFetch(() => good);
+    const refusing = fakeFetch(() => refusal);
+    let answer: unknown;
+    let error: unknown;
+
+    const names = await variablesReadBy(async () => {
+      answer = await createClaude(KEY, MODELS.haiku, working.fetch)(request);
+      error = await failureOf(createClaude(KEY, MODELS.haiku, refusing.fetch));
+    });
+
+    expect(answer).toEqual({ stopReason: 'end_turn', text: 'the answer' });
+    expectUnavailable(error, requestRefused(400, 'model not found'));
+    expect(names).toEqual(new Set([
+      'ANTHROPIC_CUSTOM_HEADERS', // Adds headers to every request. The two that can carry a key are set in code, and those win.
+      'ANTHROPIC_WEBHOOK_SIGNING_KEY', // Has no effect on a call. It is only for checking webhooks, which the reader does not use.
+    ]));
   });
 });
