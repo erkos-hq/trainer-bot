@@ -299,4 +299,38 @@ describe('the key', () => {
     expect(values).not.toContain('other-one');
     expect(values).not.toContain('other-two');
   });
+
+  // The package adds the headers of ANTHROPIC_CUSTOM_HEADERS, one per line, after its own.
+  it.each([
+    { what: 'another authorization', lines: ['Authorization: Bearer other-one'] },
+    { what: 'an x-api-key', lines: ['x-api-key: other-one'] },
+    { what: 'both', lines: ['Authorization: Bearer other-one', 'X-Api-Key: other-one'] },
+    { what: 'two spellings of authorization', lines: ['authorization: Bearer other-one', 'Authorization: Bearer other-one'] },
+    { what: 'the same two in the other order', lines: ['Authorization: Bearer other-one', 'authorization: Bearer other-one'] },
+  ])('is the only one that is sent, even if the headers in the environment have $what (S4)', async ({ lines }) => {
+    vi.stubEnv('ANTHROPIC_CUSTOM_HEADERS', lines.join('\n'));
+    const { fetch, requests } = fakeFetch(() => goodAnswer('the answer'));
+
+    await createClaude(KEY, MODELS.haiku, fetch)(request);
+
+    const { headers } = theOnly(requests);
+    expect(headers.get('authorization')).toBe('Bearer test-key');
+    expect([...headers.values()].join('\n')).not.toContain('other-one');
+  });
+
+  it('is the only one that is sent, however often and in whatever capitals the environment names the headers (S4)', async () => {
+    // The usual spellings are there by name, because random capitals almost never give them.
+    const usual = fc.constantFrom('authorization', 'Authorization', 'x-api-key', 'X-Api-Key');
+    const name = fc.oneof(usual, fc.mixedCase(fc.constantFrom('authorization', 'x-api-key')));
+    await fc.assert(fc.property(fc.array(name, { minLength: 1 }), async (names) => {
+      vi.stubEnv('ANTHROPIC_CUSTOM_HEADERS', names.map((each) => `${each}: Bearer other-one`).join('\n'));
+      const { fetch, requests } = fakeFetch(() => goodAnswer('the answer'));
+
+      await createClaude(KEY, MODELS.haiku, fetch)(request);
+
+      const { headers } = theOnly(requests);
+      expect(headers.get('authorization')).toBe('Bearer test-key');
+      expect([...headers.values()].join('\n')).not.toContain('other-one');
+    }));
+  });
 });
