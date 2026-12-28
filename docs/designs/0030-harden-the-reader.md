@@ -17,15 +17,14 @@ The reviews of card #1 left seven gaps. This card closes six of them before the 
 
 This document says everything about what changes, and describes the rest of the reader only as far as needed, under "How the reader works today". For what stays the same, read the code and design 0001. Where this document differs from design 0001, this document applies.
 
-The card has seven criteria. Goals G1 to G6 cover the first six. In three places the owner decided differently from the card:
+The card has seven criteria. Goals G1 to G6 cover the first six. The owner changed four of them on 28 December 2026, while this design was made, so the card and this design now say the same:
 
-| Criterion | The card | This design |
+| Criterion | The card first asked for | Now |
 | :- | :- | :- |
 | 2 | Refuse a key with a character that a header cannot carry | Refuse a key with any character outside visible ASCII, for example `é` |
 | 5 | Show characters that reverse the text direction as their code | Do the same for all invisible formatting characters |
 | 6 | Do not call Claude if there is no new message | Also do not call it if all new messages are from the bot |
-
-The card first asked to refuse an answer that has the same payment twice. The owner changed criterion 7 on 28 December 2026, during the review of this design: both payments stay in the reading, and card #18 has to ask the trainer if it was one payment or two, see the [note on that card](https://github.com/erkos-hq/trainer-bot/issues/18#issuecomment-8163515823).
+| 7 | Refuse an answer that has the same payment twice | Keep both payments. Card #18 has to ask the trainer if it was one payment or two, see the [note on that card](https://github.com/erkos-hq/trainer-bot/issues/18#issuecomment-8163515823) |
 
 ### Words used in this document
 
@@ -303,7 +302,7 @@ Design 0001 stays as the description of card #1. This design adds a line at its 
 
 ### Alternative B: Accept every key that a header can carry
 
-*   **Pros**: It is the exact wording of the card.
+*   **Pros**: It is what the card first asked for.
 *   **Cons**: A header can carry `é`, so a key with this letter is sent. The owner finds out only when Claude refuses it.
 *   **Reason for Rejection**: Rejected by author: a real key has only visible ASCII characters, so the narrower rule finds the mistake before anything is sent.
 
@@ -325,7 +324,7 @@ The client can get `openTelemetry: { traces: { contentMode: 'metadata_only' } }`
 
 Either only the characters that change the text direction, or a wider set with everything that is hard to see.
 
-*   **Pros**: The narrow set is the exact wording of the card. The wide set also shows a no-break space or a filler in a name.
+*   **Pros**: The narrow set is what the card first asked for. The wide set also shows a no-break space or a filler in a name.
 *   **Cons**: The narrow set needs a list of single characters, and zero-width characters stay invisible. The wide set also takes common emoji apart. And `quote` keeps only the first 80 characters, so less of the value would be shown.
 *   **Reason for Rejection**: The narrow set was rejected by author, because one rule for all formatting characters also covers the invisible ones that do not change the direction. The wide set was not chosen in this design: only the owner reads the reasons, and the four groups cover all characters that reorder text and most of the invisible ones.
 
@@ -345,7 +344,7 @@ The reader always asks Claude. Card #7, which connects the reader to the groups 
 
 ### Alternative H: Refuse the whole answer if it has two equal payments
 
-*   **Pros**: It is what the card first asked for, before the owner changed criterion 7. The answer shows that the model may have misread the chat, so its other events are less certain too.
+*   **Pros**: It is what the card first asked for. The answer shows that the model may have misread the chat, so its other events are less certain too.
 *   **Cons**: A true message such as `mandei dois pix de 100, e hoje não vou` is refused, and the cancellation is lost with it. The bot then has to ask Ana. The brief says that the time of her final reply decides if a cancellation was in time, so a late reply can cost her the class.
 *   **Reason for Rejection**: Rejected by author: the trainer confirms every payment anyway, so a repeated one is no reason to lose the rest of the answer. This was the choice in the first draft.
 
