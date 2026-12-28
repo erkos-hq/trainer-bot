@@ -10,12 +10,15 @@ export function createClaude(apiKey: string | undefined, modelName: string, fetc
   if (apiKey === undefined || apiKey === '') throw new ModelUnavailable('The API key is missing. Put it in ANTHROPIC_API_KEY.');
 
   // Environment variables could change the address and the log level, so both are set here.
+  // ANTHROPIC_CUSTOM_HEADERS could replace the key or add another one, so the key is also set as a header.
+  // It is a list, because the package compares the names in an object with their capitals.
   const client = new Anthropic({
     apiKey,
     baseURL: 'https://api.anthropic.com',
     timeout: 240_000,
     maxRetries: 4,
     logLevel: 'warn',
+    defaultHeaders: [['authorization', `Bearer ${apiKey}`], ['x-api-key', null]],
     ...(fetch && { fetch }),
   });
 
