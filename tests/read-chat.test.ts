@@ -30,6 +30,10 @@ interface SentChat {
 
 const MONDAY_CLASS = '2026-12-21T19:00';
 
+/** Control characters, invisible characters for formatting, and the line and paragraph separators. */
+const HIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
+const hiddenCharacters = ['\u001b', '\u202e', '\u200b', '\u2028', '\u2029', '\ufeff', '\u{e0041}'];
+
 function says(from: string, at: string, id = 'm1'): Message {
   return { id, at, from, text: 'oi' };
 }
@@ -192,6 +196,15 @@ describe('describeChat', () => {
     expect(calendar.at(0)).toBe('2026-12-14 (Monday)');
     expect(calendar.at(-1)).toBe('2027-01-04 (Monday)');
     expect(newMessages.map(({ at }) => at)).toEqual(['2026-12-21T12:00 (Monday)']);
+  });
+
+  // Risk S19: a field that a later card adds to the plan does not go to the model.
+  it('sends only the students, the weekday and the time of each entry of the plan, in this order', () => {
+    // A variable, because these extra fields written directly into the plan are a type error.
+    const more = { price: 160, time: '19:00', note: 'dor no joelho', weekday: 'Monday', students: ['Bruno', 'Carla'] };
+    const described = describeChat({ ...chat, plan: [more] });
+    expect(described).toBe(describeChat(chat));
+    expect(described).toContain('"plan":[{"students":["Bruno","Carla"],"weekday":"Monday","time":"19:00"}]');
   });
 });
 
@@ -456,6 +469,12 @@ describe('checkAnswer, the answer and the chat', () => {
       in: evening,
     },
     { name: 'two payments of one person', events: [{ ...payment, month: '2026-11' }, { ...payment, month: '2026-12' }], in: evening },
+    // Risk S22: both stay on purpose. Only the trainer can know if it was one payment or two.
+    {
+      name: 'two equal payments, which both stay because only the trainer can know if it was one',
+      events: [event('payment', { classAt: null, amount: 100, month: '2026-12' }), given, event('payment', { classAt: null, amount: 100, month: '2026-12' })],
+      in: evening,
+    },
   ])('accepts: $name', ({ events, in: where }) => {
     expect(checkAnswer(answer(events), where)).toEqual(usable(events));
   });
@@ -591,6 +610,29 @@ describe('readChat', () => {
   });
 });
 
+// Risk S21: only a new message from a person can be a proof. Without one, the model has nothing to find.
+describe('readChat, nothing new from a person', () => {
+  const earlierMessages = [says('Carla', '2026-12-21T11:00', 'm0')];
+
+  it.each([
+    { name: 'no new message', newMessages: [] },
+    { name: 'one new message, from the bot', newMessages: [says('bot', '2026-12-21T12:01')] },
+    { name: 'two new messages, both from the bot', newMessages: [says('bot', '2026-12-21T12:01'), says('bot', '2026-12-21T12:02', 'm2')] },
+  ])('does not ask the model: $name', async ({ newMessages }) => {
+    // Not `nothing`: a reader that asks the model would then give the expected reading too.
+    const { model, requests } = fakeModel(answer([notClear]));
+    expect(await readChat({ ...chat, earlierMessages, newMessages }, model)).toEqual(usable([nothing]));
+    expect(requests).toEqual([]);
+  });
+
+  it('asks the model once if a person wrote something new beside the bot', async () => {
+    const { model, requests } = fakeModel(answer([cancelled]));
+    const newMessages = [...chat.newMessages, says('bot', '2026-12-21T12:01', 'm2')];
+    expect(await readChat({ ...chat, earlierMessages, newMessages }, model)).toEqual(usable([cancelled]));
+    expect(requests).toHaveLength(1);
+  });
+});
+
 // Risk S11: the checks on the answer depend on these things. If one is wrong, the wrong person could be charged.
 describe('readChat, a chat that cannot be read', () => {
   const carlaWrites = says('Carla', '2026-12-21T12:00');
@@ -679,23 +721,34 @@ describe('quote', () => {
     { name: 'U+007F', value: '\u007f', quoted: String.raw`"\u007f"` },
     { name: 'U+009B', value: '\u009b', quoted: String.raw`"\u009b"` },
     { name: 'a long text', value: 'a'.repeat(100), quoted: `"${'a'.repeat(79)}` },
+    { name: 'U+202E', value: 'Paula\u202e', quoted: String.raw`"Paula\u202e"` },
+    { name: 'U+200B', value: 'Pau\u200bla', quoted: String.raw`"Pau\u200bla"` },
+    { name: 'U+2028', value: '\u2028', quoted: String.raw`"\u2028"` },
+    { name: 'U+2029', value: '\u2029', quoted: String.raw`"\u2029"` },
+    { name: 'U+FEFF', value: '\ufeff', quoted: String.raw`"\ufeff"` },
+    { name: 'U+E0041, which is two UTF-16 units,', value: '\u{e0041}', quoted: String.raw`"\udb40\udc41"` },
+    { name: 'an accent and an emoji', value: 'Léo 💪', quoted: '"Léo 💪"' },
   ])('makes $name safe to print', ({ value, quoted }) => {
     expect(quote(value)).toBe(quoted);
   });
 
-  it('never returns a control character or more than 80 characters', async () => {
+  // Random characters are almost never hidden ones. So half of them come from the list.
+  const unit = fc.oneof(fc.string({ unit: 'binary', minLength: 1, maxLength: 1 }), fc.constantFrom(...hiddenCharacters));
+
+  // Risk S20: nobody reads something other than what is there.
+  it('never returns a hidden character or more than 80 characters', async () => {
     await fc.assert(
-      fc.property(fc.string({ unit: 'binary', maxLength: 200 }), (text) => {
-        expect(quote(text)).not.toMatch(/\p{Cc}/u);
+      fc.property(fc.string({ unit, maxLength: 200 }), (text) => {
+        expect(quote(text)).not.toMatch(HIDDEN);
         expect(Array.from(quote(text)).length).toBeLessThanOrEqual(80);
       }),
     );
   });
 
-  // Ten characters are never cut: each needs at most six characters in JSON.
+  // Six characters are never cut: each needs at most twelve characters in the result, and 6 x 12 + 2 is less than 80.
   it('keeps a short text readable: JSON.parse gives it back', async () => {
     await fc.assert(
-      fc.property(fc.string({ unit: 'binary', maxLength: 10 }), (text) => {
+      fc.property(fc.string({ unit, maxLength: 6 }), (text) => {
         expect(JSON.parse(quote(text)) as unknown).toBe(text);
       }),
     );
@@ -707,12 +760,13 @@ describe('checkAnswer, words of the model in the reason', () => {
   it.each([
     { name: 'U+001B in a name', reply: answer([{ ...cancelled, person: 'Paula\u001b[31m' }]), escaped: String.raw`\u001b` },
     { name: 'U+009B in a name', reply: answer([{ ...cancelled, person: 'Paula\u009b' }]), escaped: String.raw`\u009b` },
+    { name: 'U+202E in a name', reply: answer([{ ...cancelled, person: 'Paula\u202e' }]), escaped: String.raw`\u202e` },
     { name: 'U+001B in a field that is not known', reply: answer([{ ...cancelled, 'mood\u001b[31m': 1 }]), escaped: String.raw`\u001b` },
     { name: 'U+001B in the stop reason', reply: { ...answer([cancelled]), stopReason: 'stop\u001b[31m' }, escaped: String.raw`\u001b` },
     { name: 'U+001B in a text that is not JSON', reply: { stopReason: 'end_turn', text: 'oi\u001b[31m' }, escaped: String.raw`\u001b` },
   ])('escapes $name', ({ reply, escaped }) => {
     const reason = reasonOf(checkAnswer(reply, chat));
-    expect(reason).not.toMatch(/\p{Cc}/u);
+    expect(reason).not.toMatch(HIDDEN);
     expect(reason).toContain(escaped);
   });
 
