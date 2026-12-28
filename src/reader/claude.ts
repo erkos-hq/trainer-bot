@@ -5,11 +5,15 @@ export const MODELS = { haiku: 'claude-haiku-5-5', sonnet: 'claude-sonnet-5-6' }
 
 const NO_NETWORK = 'Claude could not be reached, or something else answered. Check the internet connection.';
 
-/** Connect to Claude. Without a key it stops at once, because the package would look for another one on the computer. */
-export function createClaude(apiKey: string | undefined, modelName: string, fetch?: typeof globalThis.fetch): Model {
-  if (apiKey === undefined || apiKey === '') throw new ModelUnavailable('The API key is missing. Put it in ANTHROPIC_API_KEY.');
+/**
+ * Connect to Claude. Without a key it stops at once, because the package would look for another one on the computer.
+ * With a badly pasted key it also stops at once, and not only when the first chat is read.
+ */
+export function createClaude(givenKey: string | undefined, modelName: string, fetch?: typeof globalThis.fetch): Model {
+  const apiKey = cleanKey(givenKey);
 
   // Environment variables could change the address and the log level, so both are set here.
+  // They could also put whole chats into traces, so tracing is off here.
   // ANTHROPIC_CUSTOM_HEADERS could replace the key or add another one, so the key is also set as a header.
   // It is a list, because the package compares the names in an object with their capitals.
   const client = new Anthropic({
@@ -18,6 +22,7 @@ export function createClaude(apiKey: string | undefined, modelName: string, fetc
     timeout: 240_000,
     maxRetries: 4,
     logLevel: 'warn',
+    openTelemetry: false,
     defaultHeaders: [['authorization', `Bearer ${apiKey}`], ['x-api-key', null]],
     ...(fetch && { fetch }),
   });
@@ -43,6 +48,17 @@ export function createClaude(apiKey: string | undefined, modelName: string, fetc
     const lastText = answer.content.findLast((block) => block.type === 'text');
     return { stopReason: answer.stop_reason, text: lastText?.text ?? '' };
   };
+}
+
+/** The key without the spaces and line breaks around it. The errors are fixed texts, so that they say nothing about the key. */
+function cleanKey(givenKey: string | undefined): string {
+  const key = givenKey?.trim() ?? '';
+  if (key === '') throw new ModelUnavailable('The API key is missing. Put it in ANTHROPIC_API_KEY.');
+  // Only visible ASCII, from U+0021 to U+007E.
+  if (!/^[!-~]+$/.test(key)) {
+    throw new ModelUnavailable('The API key has a character that does not belong there, such as a space, a line break, an accent or an invisible character. Paste it into ANTHROPIC_API_KEY again. If you no longer have it, create a new key in the Claude Console.');
+  }
+  return key;
 }
 
 /** The package does not check this. The login page of a Wi-Fi, for example, comes back as a text. */
