@@ -327,6 +327,66 @@ describe('a nickname with signs', () => {
   });
 });
 
+// Only the whole nickname counts. So `R` alone is not the nickname `R9`, and nothing of `R9` is left where it is found.
+describe('a nickname that begins or ends with digits', () => {
+  const students: Student[] = [BRUNO, { number: 9, name: 'Zuleica Teste', nicknames: ['R9', '2Zu', 'Bia 2'] }];
+
+  it.each(['paguei R$ 500', 'a Zu não vem', 'a Bia não vem'])('is not found without its digits: %s', (message) => {
+    expect(chatWith(students, [8, 9]).clean(message)).toEqual(result(message));
+  });
+
+  it('is not found without its digits if the student is in another group', () => {
+    expect(chatWith(students, [8]).clean('paguei R$ 500')).toEqual(result('paguei R$ 500'));
+  });
+
+  it.each([
+    ['o R9 não vem', 'o Aluno9 não vem'],
+    ['o r9 não vem', 'o Aluno9 não vem'],
+    ['a 2Zu não vem', 'a Aluno9 não vem'],
+    ['a Bia 2 não vem', 'a Aluno9 não vem'],
+  ])('is replaced together with its digits: %s', (message, claude) => {
+    expect(chatWith(students, [8, 9]).clean(message)).toEqual(result(claude));
+  });
+
+  it('is hidden together with its digits if the student is in another group', () => {
+    expect(chatWith(students, [8]).clean('o R9 não vem')).toEqual(result('o [removido] não vem', []));
+  });
+
+  it('is told apart from a first name with the same letters', () => {
+    const { clean } = chatWith([{ number: 19, name: 'Bia da Silva', nicknames: [] }, ...students], [9, 19]);
+    expect(clean('a Bia não vem')).toEqual(result('a Aluno19 não vem'));
+    expect(clean('a Bia 2 não vem')).toEqual(result('a Aluno9 não vem'));
+  });
+
+  describe('with any letters and digits', () => {
+    // No word of the lists, and no name in these tests, has only these letters. The numbers are too short to be hidden.
+    const letters = fc.stringMatching(/^[kwxyz]{1,6}$/);
+    const digits = fc.stringMatching(/^\d{1,3}$/);
+    const space = fc.constantFrom('', ' ');
+    const nicknames = fc.record({ letters, digits, space, isAtEnd: fc.boolean() }).map((parts) => ({
+      letters: parts.letters,
+      nickname: parts.isAtEnd ? `${parts.letters}${parts.space}${parts.digits}` : `${parts.digits}${parts.space}${parts.letters}`,
+    }));
+
+    function chatWithNickname(nickname: string) {
+      return chatWith([{ number: 7, name: 'Quitéria Teste', nicknames: [nickname] }], [7]);
+    }
+
+    it('is not found without its digits', async () => {
+      await fc.assert(fc.property(nicknames, ({ letters: withoutDigits, nickname }) => {
+        const message = `oi ${withoutDigits} vem`;
+        expect(chatWithNickname(nickname).clean(message)).toEqual(result(message));
+      }));
+    });
+
+    it('is replaced together with its digits', async () => {
+      await fc.assert(fc.property(nicknames, ({ nickname }) => {
+        expect(chatWithNickname(nickname).clean(`oi ${nickname} vem`)).toEqual(result('oi Aluno7 vem'));
+      }));
+    });
+  });
+});
+
 describe('toReaderChat', () => {
   it('writes code names into every field, and [foto] where a photo was', () => {
     const cleanedChat: CleanedChat = {
