@@ -99,24 +99,28 @@ Feature: Hide private data before a message goes to Claude
     And the bot saves "<saved>"
 
     Examples:
-      | chat  | message                           | claude                        | saved                            |
-      | Ana   | não vou, estou com dengue         | não vou, estou com [SAUDE]    | não vou, estou com [removido]    |
-      | Ana   | a Ana tá gripada                  | a Aluno7 tá [SAUDE]           | a Ana tá [removido]              |
-      | Ana   | estou com dor no joelho, não vou  | estou com [SAUDE], não vou    | estou com [removido], não vou    |
-      | Ana   | meu joelho tá doendo, não vou     | meu [SAUDE], não vou          | meu [removido], não vou          |
-      | Ana   | dor no joelho direito desde ontem | [SAUDE] desde ontem           | [removido] desde ontem           |
-      | Ana   | dor nas costas e no ombro         | [SAUDE]                       | [removido]                       |
-      | Ana   | febre e dor de garganta           | [SAUDE]                       | [removido]                       |
-      | Ana   | dor e não vou                     | [SAUDE] e não vou             | [removido] e não vou             |
-      | Ana   | que dor nas pernas kkkk           | que [SAUDE] kkkk              | que [removido] kkkk              |
-      | Ana   | tô toda doída                     | tô toda [SAUDE]               | tô toda [removido]               |
-      | Ana   | travei a coluna                   | [SAUDE]                       | [removido]                       |
-      | Ana   | passei mal a noite toda           | [SAUDE] a noite toda          | [removido] a noite toda          |
-      | Ana   | cirurgia no joelho dia 22/12      | [SAUDE] dia 22/12             | [removido] dia 22/12             |
-      | Ana   | tenho médico às 17h               | tenho [SAUDE] às 17h          | tenho [removido] às 17h          |
-      | Ana   | exame de sangue hoje cedo         | [SAUDE] hoje cedo             | [removido] hoje cedo             |
-      | Ana   | a médica e o treino de perna      | a [SAUDE] e o treino de perna | a [removido] e o treino de perna |
-      | Dores | a Dores tá doente e não vai       | a Aluno18 e não vai           | a Dores e não vai                |
+      | chat  | message                             | claude                          | saved                            |
+      | Ana   | não vou, estou com dengue           | não vou, estou com [SAUDE]      | não vou, estou com [removido]    |
+      | Ana   | a Ana tá gripada                    | a Aluno7 tá [SAUDE]             | a Ana tá [removido]              |
+      | Ana   | estou com dor no joelho, não vou    | estou com [SAUDE], não vou      | estou com [removido], não vou    |
+      | Ana   | meu joelho tá doendo, não vou       | meu [SAUDE], não vou            | meu [removido], não vou          |
+      | Ana   | dor no joelho direito desde ontem   | [SAUDE] desde ontem             | [removido] desde ontem           |
+      | Ana   | dor nas costas e no ombro           | [SAUDE]                         | [removido]                       |
+      | Ana   | febre e dor de garganta             | [SAUDE]                         | [removido]                       |
+      | Ana   | dor e não vou                       | [SAUDE] e não vou               | [removido] e não vou             |
+      | Ana   | que dor nas pernas kkkk             | que [SAUDE] kkkk                | que [removido] kkkk              |
+      | Ana   | tô toda doída                       | tô toda [SAUDE]                 | tô toda [removido]               |
+      | Ana   | travei a coluna                     | [SAUDE]                         | [removido]                       |
+      | Ana   | passei mal a noite toda             | [SAUDE] a noite toda            | [removido] a noite toda          |
+      | Ana   | tô com dor forte no joelho, não vou | tô com [SAUDE], não vou         | tô com [removido], não vou       |
+      | Ana   | tô passando muito mal, não vou      | tô [SAUDE], não vou             | tô [removido], não vou           |
+      | Ana   | minha pressão tá muito alta hoje    | minha [SAUDE] hoje              | minha [removido] hoje            |
+      | Ana   | posso pegar leve no peito hoje?     | posso pegar leve no peito hoje? | posso pegar leve no peito hoje?  |
+      | Ana   | cirurgia no joelho dia 22/12        | [SAUDE] dia 22/12               | [removido] dia 22/12             |
+      | Ana   | tenho médico às 17h                 | tenho [SAUDE] às 17h            | tenho [removido] às 17h          |
+      | Ana   | exame de sangue hoje cedo           | [SAUDE] hoje cedo               | [removido] hoje cedo             |
+      | Ana   | a médica e o treino de perna        | a [SAUDE] e o treino de perna   | a [removido] e o treino de perna |
+      | Dores | a Dores tá doente e não vai         | a Aluno18 e não vai             | a Dores e não vai                |
 
   # CUJ 5
   Scenario Outline: A fixed format or another long number is hidden: <message>
@@ -125,27 +129,56 @@ Feature: Hide private data before a message goes to Claude
     And the bot saves "<saved>"
 
     Examples:
-      | chat | message                                                                                                                                                          | claude                            | saved                             |
-      | Ana  | meu cpf é 123.456.789-00                                                                                                                                         | meu cpf é [removido]              | meu cpf é [removido]              |
-      | Ana  | cpf12345678900                                                                                                                                                   | cpf[removido]                     | cpf[removido]                     |
-      | Ana  | CPF 123 456 789 00 pro recibo                                                                                                                                    | CPF [removido] pro recibo         | CPF [removido] pro recibo         |
-      | Ana  | nota no cnpj 12.345.678/0001-00                                                                                                                                  | nota no cnpj [removido]           | nota no cnpj [removido]           |
-      | Ana  | cnpj 12.ABC.345/01DE-35 e 12ABC34501DE35                                                                                                                         | cnpj [removido] e [removido]      | cnpj [removido] e [removido]      |
-      | Ana  | me liga (11) 98765-4321                                                                                                                                          | me liga [removido]                | me liga [removido]                |
-      | Ana  | whats +55 11 98765-4321, hoje não vou                                                                                                                            | whats [removido], hoje não vou    | whats [removido], hoje não vou    |
-      | Ana  | número novo 98765-4321                                                                                                                                           | número novo [removido]            | número novo [removido]            |
-      | Ana  | liga 11 9 8765 4321 ou 98765 4321                                                                                                                                | liga [removido] ou [removido]     | liga [removido] ou [removido]     |
-      | Ana  | fixo 3333-4444 e 11 3333 4444                                                                                                                                    | fixo [removido] e [removido]      | fixo [removido] e [removido]      |
-      | Ana  | manda pra ana.souza@example.com                                                                                                                                  | manda pra [removido]              | manda pra [removido]              |
-      | Ana  | pix maria.dores@example.com                                                                                                                                      | pix [removido]                    | pix [removido]                    |
-      | Ana  | chave 123e4567-e12b-12d1-a456-426655440000                                                                                                                       | chave [removido]                  | chave [removido]                  |
-      | Ana  | paga aqui 00020126580014br.gov.bcb.pix0136123e4567-e12b-12d1-a456-4266554400005204000053039865802BR5913Fulano de Tal6008BRASILIA62070503***63041D3D hoje não vou | paga aqui [removido] hoje não vou | paga aqui [removido] hoje não vou |
-      | Ana  | cartão 4111 1111 1111 1111                                                                                                                                       | cartão [removido]                 | cartão [removido]                 |
-      | Ana  | olha instagram.com/exemplo, que legal                                                                                                                            | olha [removido], que legal        | olha [removido], que legal        |
-      | Ana  | https://example.com/ana-souza me chama                                                                                                                           | [removido] me chama               | [removido] me chama               |
-      | Ana  | fala com @exemplo_fit                                                                                                                                            | fala com [removido]               | fala com [removido]               |
-      | Ana  | protocolo 48213377                                                                                                                                               | protocolo [NUMERO]                | protocolo [removido]              |
-      | Ana  | rg 12.345.678-9                                                                                                                                                  | rg [NUMERO]                       | rg [removido]                     |
+      | chat | message                                                                                                                                                          | claude                                  | saved                                   |
+      | Ana  | meu cpf é 123.456.789-00                                                                                                                                         | meu cpf é [removido]                    | meu cpf é [removido]                    |
+      | Ana  | cpf12345678900                                                                                                                                                   | cpf[removido]                           | cpf[removido]                           |
+      | Ana  | CPF 123 456 789 00 pro recibo                                                                                                                                    | CPF [removido] pro recibo               | CPF [removido] pro recibo               |
+      | Ana  | nota no cnpj 12.345.678/0001-00                                                                                                                                  | nota no cnpj [removido]                 | nota no cnpj [removido]                 |
+      | Ana  | cnpj 12.ABC.345/01DE-35 e 12ABC34501DE35                                                                                                                         | cnpj [removido] e [removido]            | cnpj [removido] e [removido]            |
+      | Ana  | me liga (11) 98765-4321                                                                                                                                          | me liga [removido]                      | me liga [removido]                      |
+      | Ana  | whats +55 11 98765-4321, hoje não vou                                                                                                                            | whats [removido], hoje não vou          | whats [removido], hoje não vou          |
+      | Ana  | número novo 98765-4321                                                                                                                                           | número novo [removido]                  | número novo [removido]                  |
+      | Ana  | liga 11 9 8765 4321 ou 98765 4321                                                                                                                                | liga [removido] ou [removido]           | liga [removido] ou [removido]           |
+      | Ana  | fixo 3333-4444 e 11 3333 4444                                                                                                                                    | fixo [removido] e [removido]            | fixo [removido] e [removido]            |
+      | Ana  | manda pra ana.souza@example.com                                                                                                                                  | manda pra [removido]                    | manda pra [removido]                    |
+      | Ana  | pix maria.dores@example.com                                                                                                                                      | pix [removido]                          | pix [removido]                          |
+      | Ana  | chave 123e4567-e12b-12d1-a456-426655440000                                                                                                                       | chave [removido]                        | chave [removido]                        |
+      | Ana  | paga aqui 00020126580014br.gov.bcb.pix0136123e4567-e12b-12d1-a456-4266554400005204000053039865802BR5913Fulano de Tal6008BRASILIA62070503***63041D3D hoje não vou | paga aqui [removido] hoje não vou       | paga aqui [removido] hoje não vou       |
+      | Ana  | cartão 4111 1111 1111 1111                                                                                                                                       | cartão [removido]                       | cartão [removido]                       |
+      | Ana  | olha instagram.com/exemplo, que legal                                                                                                                            | olha [removido], que legal              | olha [removido], que legal              |
+      | Ana  | https://example.com/ana-souza me chama                                                                                                                           | [removido] me chama                     | [removido] me chama                     |
+      | Ana  | fala com @exemplo_fit                                                                                                                                            | fala com [removido]                     | fala com [removido]                     |
+      | Ana  | protocolo 48213377                                                                                                                                               | protocolo [NUMERO]                      | protocolo [removido]                    |
+      | Ana  | rg 12.345.678-9                                                                                                                                                  | rg [NUMERO]                             | rg [removido]                           |
+      | Ana  | pix maria@example.com/11987654321                                                                                                                                | pix [removido]/[removido]               | pix [removido]/[removido]               |
+      | Ana  | maria@example.com- pode mandar                                                                                                                                   | [removido]- pode mandar                 | [removido]- pode mandar                 |
+      | Ana  | email=maria@example.com                                                                                                                                          | email=[removido]                        | email=[removido]                        |
+      | Ana  | ana.souza@example.com/Nubank                                                                                                                                     | [removido]/Nubank                       | [removido]/Nubank                       |
+      | Ana  | manda pra maria.souza@gmail                                                                                                                                      | manda pra [removido]                    | manda pra [removido]                    |
+      | Ana  | valor 1640.maria.souza@gmail                                                                                                                                     | valor 1640.[removido]                   | valor 1640.[removido]                   |
+      | Ana  | insta=instagram.com/ana_souza                                                                                                                                    | insta=[removido]                        | insta=[removido]                        |
+      | Ana  | meu insta@mariasilva                                                                                                                                             | meu [removido]                          | meu [removido]                          |
+      | Ana  | fala com @_maria.souza                                                                                                                                           | fala com [removido]                     | fala com [removido]                     |
+      | Ana  | me liga 11 98765 4321,18h                                                                                                                                        | me liga [removido],18h                  | me liga [removido],18h                  |
+      | Ana  | 11 98765 4321/11 91234 5678                                                                                                                                      | [removido]/[removido]                   | [removido]/[removido]                   |
+      | Ana  | às 18h45 98765-4321                                                                                                                                              | às 18h45 [removido]                     | às 18h45 [removido]                     |
+      | Ana  | liga 98765_4321                                                                                                                                                  | liga [removido]                         | liga [removido]                         |
+      | Ana  | cartão 4111 1111 1111 1111,12/28                                                                                                                                 | cartão [removido],12/28                 | cartão [removido],12/28                 |
+      | Ana  | parcela 22/12,4111 1111 1111 1111                                                                                                                                | parcela 22/12,[removido]                | parcela 22/12,[removido]                |
+      | Ana  | cpf 123 456 789 12.640                                                                                                                                           | cpf [removido]                          | cpf [removido]                          |
+      | Ana  | pix 22/12-123.456.789-00                                                                                                                                         | pix 22/12-[removido]                    | pix 22/12-[removido]                    |
+      | Ana  | dia 22/12,11 3333 4444                                                                                                                                           | dia 22/12,[removido]                    | dia 22/12,[removido]                    |
+      | Ana  | 22/12-maria@example.com                                                                                                                                          | 22/12-[removido]                        | 22/12-[removido]                        |
+      | Ana  | paguei 900,50-maria@example.com                                                                                                                                  | paguei 900,50-[removido]                | paguei 900,50-[removido]                |
+      | Ana  | liga +351 91 234 56 78 hoje                                                                                                                                      | liga [removido] hoje                    | liga [removido] hoje                    |
+      | Ana  | liga +49 3012 3456 789 hoje                                                                                                                                      | liga [removido] hoje                    | liga [removido] hoje                    |
+      | Ana  | me liga 11 987 654 321                                                                                                                                           | me liga [removido]                      | me liga [removido]                      |
+      | Ana  | vence 22/12/26, pix 22/12/26-123.456.789-00                                                                                                                      | vence 22/12/26, pix 22/12/26-[removido] | vence 22/12/26, pix 22/12/26-[removido] |
+      | Ana  | fala com @maria.silva.22/12 não vou                                                                                                                              | fala com [removido].22/12 não vou       | fala com [removido].22/12 não vou       |
+      | Ana  | hoje não.maria@example.com                                                                                                                                       | hoje não.[removido]                     | hoje não.[removido]                     |
+      | Ana  | moro aqui https://www.google.com/maps/place/Rua+das+Flores,+77+-+Centro                                                                                          | moro aqui [removido]                    | moro aqui [removido]                    |
+      | Ana  | meu site é www.fit-mariasilva.academy                                                                                                                            | meu site é [removido]                   | meu site é [removido]                   |
+      | Ana  | nota no cnpj12.ABC.345/01DE-35                                                                                                                                   | nota no cnpj[removido]                  | nota no cnpj[removido]                  |
 
   # CUJ 6
   Scenario Outline: An ordinary message stays as it is: <message>
@@ -176,6 +209,7 @@ Feature: Hide private data before a message goes to Claude
       | Ana            | tenho outro aluno 18h                      |
       | Ana            | supino 3x12 com 40kg, evolui!              |
       | Ana            | 3x5@100kg hoje                             |
+      | Ana            | 3x5@rpe8 hoje                              |
       | Ana            | treino de costas e bíceps hoje             |
       | Ana            | hoje foi treino de joelho kkk              |
       | Ana            | o app travou aqui                          |
@@ -198,6 +232,8 @@ Feature: Hide private data before a message goes to Claude
       | Ana            | aluno 2 cancelou                           |
       | Ana            | 2ª feira não vou, volto 1º de janeiro      |
       | Ana            | recibo 000201, hoje não vou                |
+      | Ana            | viajo 15/12/2026, paguei 1640              |
+      | Ana            | bom dia tod@s                              |
 
   # CUJ 7
   Scenario Outline: A typed code name or placeholder is hidden: <message>
@@ -269,6 +305,34 @@ Feature: Hide private data before a message goes to Claude
       | tá bom! Marco sexta às 19h  | tá bom! [removido] sexta às 19h     | Aluno16  |
       | 👍 Dê não vai                | 👍 [removido] não vai                | Aluno15  |
 
+  # CUJ 12
+  Scenario Outline: The word directly after a link, an email or a username stays, so a cancellation is not lost: <message>
+    When "<message>" is cleaned in the chat "<chat>"
+    Then Claude gets "<claude>"
+    And the bot saves "<saved>"
+
+    Examples:
+      | chat | message                                      | claude                                   | saved                                 |
+      | Ana  | maria@example.com.Não vou hoje               | [removido].Não vou hoje                  | [removido].Não vou hoje               |
+      | Ana  | manda pra maria@example.com.Ana não vai hoje | manda pra [removido].Aluno7 não vai hoje | manda pra [removido].Ana não vai hoje |
+      | Ana  | www.exemplo.com.Hoje não vou                 | [removido].Hoje não vou                  | [removido].Hoje não vou               |
+      | Ana  | instagram.com/exemplo.não vou hoje           | [removido].não vou hoje                  | [removido].não vou hoje               |
+      | Ana  | instagram.com/exemplo-não vou hoje           | [removido]-não vou hoje                  | [removido]-não vou hoje               |
+      | Ana  | instagram.com/exemplo.desmarquei hoje        | [removido].desmarquei hoje               | [removido].desmarquei hoje            |
+      | Ana  | fala com @maria.silva.Cancelei a aula        | fala com [removido].Cancelei a aula      | fala com [removido].Cancelei a aula   |
+      | Ana  | instagram.com/exemplo.Nem vou hoje           | [removido].Nem vou hoje                  | [removido].Nem vou hoje               |
+      | Ana  | hoje não@mariasilva                          | hoje não[removido]                       | hoje não[removido]                    |
+      | Ana  | @ana_souza.22/12 não vou                     | Aluno7.22/12 não vou                     | Ana.22/12 não vou                     |
+      | Ana  | hoje não vou.@ana_souza                      | hoje não vou.Aluno7                      | hoje não vou.Ana                      |
+      | Pair | hoje só eu.@bruno_lima não vem               | hoje só eu.Aluno8 não vem                | hoje só eu.Bruno não vem              |
+
+  # CUJ 13. Bruno has a registered username, so it is not Bruno.
+  Scenario: The bot learns who can have a username that nobody has registered
+    When "a @carla_reis99 não vem hoje" is cleaned in the chat "Pair"
+    Then Claude gets "a [removido] não vem hoje"
+    And the bot saves "a [removido] não vem hoje"
+    And [removido] number 1 can be "Treinador, Aluno9", and no other person is hidden
+
   # The mistakes and gaps that the owner accepted. If one of them changes, somebody has to decide it.
   # CUJ 6
   Scenario Outline: Known mistake, too much is hidden: <message>
@@ -277,12 +341,22 @@ Feature: Hide private data before a message goes to Claude
     And the bot saves "<saved>"
 
     Examples:
-      | chat           | message                    | claude                       | saved                      |
-      | Rosa and Marco | esqueci a garrafa rosa aí  | esqueci a garrafa Aluno15 aí | esqueci a garrafa Rosa aí  |
-      | Ana            | supino 100 120 150 20      | supino [removido]            | supino [removido]          |
-      | Ana            | remada 100/120/140 kg      | remada [NUMERO] kg           | remada [removido] kg       |
-      | Ana            | treino é minha terapia     | treino é minha [SAUDE]       | treino é minha [removido]  |
-      | Private        | viajo pra praia da Vitória | viajo pra praia da Aluno14   | viajo pra praia da Vitória |
+      | chat           | message                          | claude                        | saved                         |
+      | Rosa and Marco | esqueci a garrafa rosa aí        | esqueci a garrafa Aluno15 aí  | esqueci a garrafa Rosa aí     |
+      | Ana            | supino 100 120 150 20            | supino [removido]             | supino [removido]             |
+      | Ana            | remada 100/120/140 kg            | remada [NUMERO] kg            | remada [removido] kg          |
+      | Ana            | treino é minha terapia           | treino é minha [SAUDE]        | treino é minha [removido]     |
+      | Private        | viajo pra praia da Vitória       | viajo pra praia da Aluno14    | viajo pra praia da Vitória    |
+      | Ana            | vence dia 11 4111 1111 1111 1111 | vence dia [removido]          | vence dia [removido]          |
+      | Ana            | supino 100 120 150 18:30         | supino [removido]             | supino [removido]             |
+      | Ana            | paguei dia 9 1640 1480,50        | paguei dia [removido]         | paguei dia [removido]         |
+      | Ana            | supino 1.100 120 150 20          | supino 1.100 [removido]       | supino 1.100 [removido]       |
+      | Ana            | dia 22/12 2640 2480              | dia 22/12 [removido]          | dia 22/12 [removido]          |
+      | Ana            | instagram.com/exemplo/18h        | [removido]                    | [removido]                    |
+      | Ana            | instagram.com/exemplo,18h        | [removido]                    | [removido]                    |
+      | Ana            | aula dia 22/9 1830-1930          | aula dia [removido]           | aula dia [removido]           |
+      | Ana            | aula dia 22/12 2030-2130         | aula dia 22/12 [removido]     | aula dia 22/12 [removido]     |
+      | Ana            | dias 22/12 2612 2912 não vou     | dias 22/12 [removido] não vou | dias 22/12 [removido] não vou |
 
   # CUJ 1 and CUJ 4
   Scenario Outline: Known gap, this still reaches Claude: <message>
@@ -298,3 +372,9 @@ Feature: Hide private data before a message goes to Claude
       | Ana            | a vitória não vai              | a vitória não vai                | a vitória não vai                   |
       | Ana            | meu cpf é 12 34 56 78 90 0     | meu cpf é 12 34 56 78 90 0       | meu cpf é 12 34 56 78 90 0          |
       | Rosa and Marco | o marco não vem hoje           | o marco não vem hoje             | o marco não vem hoje                |
+      | Ana            | liga 22,11 98765 4321          | liga 22,11 [removido]            | liga 22,11 [removido]               |
+      | Ana            | aula 18h@mariasilva            | aula 18h@mariasilva              | aula 18h@mariasilva                 |
+      | Ana            | meu cpf é 123,456,789-00       | meu cpf é 123,456,789-00         | meu cpf é 123,456,789-00            |
+      | Ana            | me liga 987 654 321            | me liga 987 654 321              | me liga 987 654 321                 |
+      | Ana            | dor no joelho, ombro e costas  | [SAUDE], ombro e costas          | [removido], ombro e costas          |
+      | Ana            | cartão 4111 1111 1111 111118h  | cartão 4111 1111 1111 111118h    | cartão 4111 1111 1111 111118h       |
