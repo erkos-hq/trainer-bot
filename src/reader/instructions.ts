@@ -129,8 +129,8 @@ Answer: one event: result cancelled, person Aluno903, classAt 2026-12-24T07:00, 
 Put into "hide" everything private that can still be read, from new and earlier messages:
 - anything about somebody's health.
 - the name of a person, also a nickname or a surname. A code name is not private.
-- a CPF (the Brazilian tax number of a person), a phone number, or the number of another document.
-- an email, a link, a home address, a bank account, or a password.
+- a CPF (the Brazilian tax number of a person), a phone number, a card number, or the number of another document.
+- an email, a link, a username, a home address, a bank account, or a password.
 
 Dates, times, amounts, and the names of places and companies are not private. Each entry has two fields:
 - text: the private text, word for word. The exact words, and no more than needed. Never a placeholder or a code name.
@@ -173,7 +173,7 @@ Answer: one event: result not_clear, person Aluno901, classAt 2026-12-23T08:00, 
 Example: message m1, from Aluno901: mandei o pix de [NUMERO] ontem
 Answer: one event: result payment, person Aluno901, amount null, month null, proof m1, everything else null.
 
-[removido] is any other private part. If it is not possible to know the class without it, the answer is not_clear.
+[removido] is any other private part. It can also hide a date, a time or an amount that stood next to it. If it is not possible to know the class without it, the answer is not_clear. If somebody writes that they paid, and [removido] stands in place of the amount, it is a payment with an empty amount (null).
 
 [removido] can also stand for a person: somebody who is not in this chat, or a name that several people have. It is never a reason to choose a student of this chat. In a group, a message that is only about [removido] changes nothing. In the private chat, it is not_clear, with the trainer to ask. At the start of a sentence, it can also be an ordinary word: "[removido] a mensagem, amanhã fico em casa" is the author saying that they are not coming.
 

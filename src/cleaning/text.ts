@@ -21,6 +21,8 @@ export interface Word extends Span {
   plain: string;
   /** Only one or two spaces or dashes, or one apostrophe, stand between this word and the one before. */
   joined: boolean;
+  /** What stands between this word and the one before. For the first word, everything before it. */
+  before: string;
 }
 
 /** A [removido] that stands for a person. */
@@ -33,31 +35,39 @@ export interface HiddenPerson {
 
 /** Every line break of one character, apart from the normal one. */
 const OTHER_LINE_BREAKS = '\r\u000b\u000c\u0085\u2028\u2029';
-/** From this code on, letters and digits are full-width or styled, such as `７` and `𝐀`. */
-const FIRST_STYLED = 0xff10;
-/** The joiner U+200D has a rule of its own. */
-const NOT_REMOVED = '\n\t\u200d';
+/** Letters, digits and the full-width signs. They can be styled, such as `７`, `𝐀` and `＠`. */
+const CAN_BE_STYLED = /[\p{L}\p{Nd}\uff01-\uff5e]/gu;
+/** For the whole text, NFKC would change `2ª feira` and `1º`, and some emoji are letters too. */
+const KEEPS_STYLE = /[ªº\p{Extended_Pictographic}]/u;
+/** The joiner U+200D has a rule of its own, and U+FE0F is removed with the accents. */
+const NOT_REMOVED = '\n\t\u200d\ufe0f';
 /** A joiner that does not stand between two parts of an emoji. */
 const LOOSE_JOINER = /(?<![\p{Extended_Pictographic}\p{Emoji_Modifier}\ufe0f])\u200d|\u200d(?!\p{Extended_Pictographic})/gu;
 
+/** An accent or another mark without a letter of its own. U+FE0F stays in an emoji such as `❤️`. */
+const LOOSE_MARK = /(?!(?<=\p{Extended_Pictographic})\ufe0f)\p{M}/gu;
+
 const CODE_NAME = /^(?:Aluno\d+|Treinador)$/;
 
-/** Give the same text always the same characters. The order counts: the steps before NFC can leave a letter and its accent apart. */
+/**
+ * Give the same text always the same characters. The order counts: the steps before NFC can leave a letter and its accent
+ * apart, and only after NFC is it clear which accents belong to no letter.
+ */
 export function makeUniform(text: string): string {
   return text
-    .replace(/[\p{L}\p{Nd}]/gu, withoutStyle)
+    .replace(CAN_BE_STYLED, withoutStyle)
     .replaceAll('\r\n', '\n')
     .replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, (character) => (OTHER_LINE_BREAKS.includes(character) ? '\n' : character))
-    .replace(/[\p{Cc}\p{Cf}]/gu, (character) => (NOT_REMOVED.includes(character) ? character : ''))
+    .replace(/[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, (character) => (NOT_REMOVED.includes(character) ? character : ''))
     .replace(LOOSE_JOINER, '')
     .replace(/\p{Zs}/gu, ' ')
     .replace(/[\p{Pd}\u2212]/gu, '-')
-    .normalize('NFC');
+    .normalize('NFC')
+    .replace(LOOSE_MARK, '');
 }
 
-/** Only these characters get the form NFKC. For the whole text, it would change `2ª feira` and `1º`. */
 function withoutStyle(character: string): string {
-  return Number(character.codePointAt(0)) < FIRST_STYLED ? character : character.normalize('NFKC');
+  return KEEPS_STYLE.test(character) ? character : character.normalize('NFKC');
 }
 
 /** Small letters without accents, but ç stays. The length stays too, so a place in the result is the same place in the text. */
@@ -98,11 +108,12 @@ export function trimEnd(text: string, characters: string): string {
 export function findWords(text: string): Word[] {
   let endBefore = 0;
   return Array.from(text.matchAll(/\p{L}[\p{L}\p{M}]*/gu), ({ 0: raw, index: start }) => {
-    const joined = /^(?:[ -]{1,2}|['\u2019])$/.test(text.slice(endBefore, start));
+    const before = text.slice(endBefore, start);
+    const joined = /^(?:[ -]{1,2}|['\u2019])$/.test(before);
     endBefore = start + raw.length;
     // `fold` has to keep an accent that is a character of its own. Here it can go.
     const folded = withoutMarks(fold(raw));
-    return { start, end: endBefore, raw, folded, plain: toPlain(folded), joined };
+    return { start, end: endBefore, raw, folded, plain: toPlain(folded), joined, before };
   });
 }
 

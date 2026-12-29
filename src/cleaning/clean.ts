@@ -50,6 +50,9 @@ const STOPPED = 'the cleaning stopped with an error';
 /** The longest message in Telegram has 4,096 characters. The limit keeps a very long text from blocking the bot. */
 const MOST_CHARACTERS = 10_000;
 
+/** A username in Telegram, without the @. With anything else, no mention of the bot would be found. */
+const BOT_USERNAME = /^\w+$/;
+
 const REMOVED = '[removido]';
 /** The word `Treinador`, so that nobody can type the code name of the trainer. */
 const ORDINARY_TRAINER = 'treinador';
@@ -73,6 +76,7 @@ const OTHER_PLACEHOLDER = /\[(?:SAUDE|NUMERO)\]/g;
  * `bot` is the username of the bot in Telegram, without the @.
  */
 export function createCleaning(trainer: Trainer, registered: readonly Student[], bot: string): Cleaning {
+  if (!BOT_USERNAME.test(bot)) throw new Error('the username of the bot is not allowed');
   const people = createPeople(trainer, registered);
   const numbers = new Set(registered.map(({ number }) => number));
   const byCodeName = new Map(people.map((person) => [person.code, person]));
@@ -102,10 +106,16 @@ export function createCleaning(trainer: Trainer, registered: readonly Student[],
 }
 
 function cleanText(original: string, people: readonly Person[], bot: string): Cleaned {
-  if (original.length > MOST_CHARACTERS) throw new Error('the text is too long');
+  checkLength(original);
   const uniform = makeUniform(original);
+  // Again, because one character can become 18.
+  checkLength(uniform);
   const { text, hiddenPeople } = replaceMarks(uniform, mergeMarks(findMarks(uniform, people, bot)));
   return { cleaned: true, text: text as ForClaude, hiddenPeople };
+}
+
+function checkLength(text: string): void {
+  if (text.length > MOST_CHARACTERS) throw new Error('the text is too long');
 }
 
 /** What every rule wants to replace. No rule sees the result of another one. */
@@ -171,8 +181,10 @@ function withPhoto(text: string): string {
 
 /**
  * Gives a text its type back that was cleaned before, for example after it was stored. It is also for the bot's own
- * messages, which have code names from the start. It does not clean anything, so it is never for a message that arrives.
+ * messages, which have code names from the start. It does not clean anything, so it is never for a message that arrives,
+ * and never for a saved text, because that has the real names.
  */
-export function alreadyCleaned(text: string): ForClaude {
-  return text as ForClaude;
+export function alreadyCleaned<T extends string>(text: T extends ForSaving ? never : T): ForClaude {
+  const cleaned: string = text;
+  return cleaned as ForClaude;
 }
