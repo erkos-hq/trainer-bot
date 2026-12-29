@@ -52,7 +52,8 @@ const SIDES = toSet('direito, direita, direitos, direitas, esquerdo, esquerda, e
 
 const LINKING_WORDS = toSet(`
   e, no, na, nos, nas, do, da, dos, das, de, em, o, a, os, as, meu, minha, meus, minhas, tá, ta, está, tão, estão, tô,
-  com, muito, muita, bem, super, meio, ainda, ficou
+  com, muito, muita, bem, super, meio, ainda, ficou, um, uma, pouco, bastante, demais, forte, fortes, leve, leves, feio,
+  horrível, terrível, insuportável, agudo, aguda, crônico, crônica
 `);
 
 /** Without the accent they are ordinary words, as in `tô doida pra treinar`. */
@@ -84,18 +85,41 @@ function markPhrases(words: readonly Word[]): Sorted[] {
   const sorted = words.map((word) => ({ word, kind: kindOf(word) }));
   for (const index of words.keys()) {
     for (const phrase of PHRASES) {
-      if (!startsPhrase(words, index, phrase)) continue;
-      for (const part of sorted.slice(index, index + phrase.length)) part.kind = 'health';
+      const covered = wordsOfPhrase(words, index, phrase);
+      for (const part of sorted.slice(index, index + covered)) part.kind = 'health';
     }
   }
   return sorted;
 }
 
-function startsPhrase(words: readonly Word[], index: number, phrase: readonly string[]): boolean {
-  return phrase.every((plain, place) => {
-    const word = words.at(index + place);
-    return word?.plain === plain && (place === 0 || word.joined);
-  });
+/** How many words the phrase covers from this place on, with the linking words inside it. 0 if it is not here. */
+function wordsOfPhrase(words: readonly Word[], index: number, [first, ...others]: readonly string[]): number {
+  if (words.at(index)?.plain !== first) return 0;
+  let last = index;
+  for (const plain of others) {
+    const found = findNextOfPhrase(words, last + 1, plain);
+    if (found === undefined) return 0;
+    last = found;
+  }
+  return last - index + 1;
+}
+
+/**
+ * Where the next word of a phrase is: at `from`, or after linking words. All of them are joined. It is looked for first,
+ * because `de` in `posto de saúde` is a linking word too.
+ */
+function findNextOfPhrase(words: readonly Word[], from: number, needed: string): number | undefined {
+  for (let index = from; index < words.length; index += 1) {
+    const word = words.at(index);
+    if (!word?.joined) return undefined;
+    if (word.plain === needed) return index;
+    if (!canStandInPhrase(word)) return undefined;
+  }
+  return undefined;
+}
+
+function canStandInPhrase({ plain }: Word): boolean {
+  return plain !== 'e' && LINKING_WORDS.has(plain);
 }
 
 /** Words that are joined and are not `other`. */
