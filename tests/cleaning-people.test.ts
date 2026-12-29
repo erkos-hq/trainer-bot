@@ -64,7 +64,6 @@ describe('hiddenPeople', () => {
 
   it.each([
     { what: 'a name from another group', message: 'o Bruno cancelou, então começo no horário', claude: 'o [removido] cancelou, então começo no horário' },
-    { what: 'an unknown username', message: 'fala com @exemplo_fit', claude: 'fala com [removido]' },
     { what: 'a typed code name', message: 'o Aluno2 faltou', claude: 'o [removido] faltou' },
   ])('has an entry without possible people for $what', ({ message, claude }) => {
     expect(chat('Ana').clean(message)).toEqual(result(claude, []));
@@ -210,10 +209,121 @@ describe('a username', () => {
   it.each([
     ['Ana', 'fala com o @bruno_lima', 'fala com o [removido]'],
     ['Ana, two Anas', '@Ana Lima cancelou', '[removido] cancelou'],
-    // A name counts only if the whole username is the first word of the name.
-    ['Ana', 'oi @ana_costa', 'oi [removido]'],
   ])('is hidden if it belongs to nobody of this chat. %s: %s', (name, message, claude) => {
     expect(chat(name).clean(message)).toEqual(result(claude, []));
+  });
+});
+
+// S44 and CUJ 13: nobody has registered the username, so it can be everybody of the chat who has no registered username.
+describe('a username that nobody has registered', () => {
+  it.each([
+    // A name counts only if the whole username is the first word of the name.
+    ['oi @ana_costa', 'oi [removido]'],
+    ['oi @_ana', 'oi [removido]'],
+    ['oi @carla_reis99', 'oi [removido]'],
+    ['oi @paula', 'oi [removido]'],
+    ['fala com @exemplo_fit', 'fala com [removido]'],
+  ])('can be only the trainer, and still does not become the code name: %s', (message, claude) => {
+    expect(chat('Ana').clean(message)).toEqual(result(claude, ['Treinador']));
+  });
+
+  it('can be every person of the chat without a registered username', () => {
+    expect(chat('Pair').clean('a @carla_reis99 não vem hoje')).toEqual(result('a [removido] não vem hoje', ['Treinador', 'Aluno9']));
+  });
+
+  it('can be nobody if every person of the chat has a registered username', () => {
+    const { clean } = createCleaning({ ...LEO, nicknames: ['@leo_exemplo'] }, [ANA], BOT);
+    expect(clean('segue a @academia_exemplo', [7])).toEqual(result('segue a [removido]', []));
+  });
+});
+
+describe('where a username ends', () => {
+  it.each([
+    ['@ana_souza.22/12 não vou', 'Aluno7.22/12 não vou'],
+    ['@ana_souza.hoje não vou', 'Aluno7.hoje não vou'],
+    ['@ANA_SOUZA...', 'Aluno7...'],
+    ['@treino_bot.Paguei 500', 'bot.Paguei 500'],
+  ])('is at the first point if it is registered, or the one of the bot: %s', (message, claude) => {
+    expect(chat('Ana').clean(message)).toEqual(result(claude));
+  });
+
+  it('can begin with an underscore', () => {
+    const { clean } = chatWith([{ number: 7, name: 'Zuleica Teste', nicknames: ['@_zu'] }], [7]);
+    expect(clean('oi @_zu')).toEqual(result('oi Aluno7'));
+  });
+});
+
+// S43: the username of somebody in another group is also a first name in this chat.
+describe('a registered username of another group that is a first name in this chat', () => {
+  const students: Student[] = [
+    { number: 9, name: 'Carla Reis', nicknames: [] },
+    { number: 20, name: 'Bia Lima', nicknames: ['@carla'] },
+  ];
+
+  it('is hidden, and is not the student with this name', () => {
+    const { clean } = chatWith(students, [9]);
+    expect(clean('oi @carla')).toEqual(result('oi [removido]', []));
+    expect(clean('oi Carla')).toEqual(result('oi Aluno9'));
+  });
+
+  it('is the code name of its owner in the group of the owner', () => {
+    expect(chatWith(students, [20]).clean('oi @carla')).toEqual(result('oi Aluno20'));
+  });
+});
+
+describe('the username of the bot', () => {
+  const NOT_ALLOWED = new Error('the username of the bot is not allowed');
+
+  it.each(['', '@treino_bot', 'treino bot', ' treino_bot'])('stops the bot at the start if it is "%s"', (username) => {
+    expect(() => createCleaning(LEO, [ANA], username)).toThrow(NOT_ALLOWED);
+  });
+
+  it('can have capital letters, and is found in any spelling', () => {
+    expect(createCleaning(LEO, [ANA], 'Treino_Bot').clean('@treino_BOT vem', [7])).toEqual(result('bot vem'));
+  });
+
+  it('is allowed if it has only the letters a to z, digits and underscores', async () => {
+    await fc.assert(fc.property(fc.stringMatching(/^\w{1,32}$/), (username) => {
+      expect(() => createCleaning(LEO, [ANA], username)).not.toThrow();
+    }));
+  });
+
+  it('is not allowed with any other character in it', async () => {
+    const part = fc.stringMatching(/^\w{0,10}$/);
+    const other = fc.string({ unit: 'binary', minLength: 1, maxLength: 1 }).filter((character) => !/^\w$/.test(character));
+    await fc.assert(fc.property(part, other, part, (start, character, end) => {
+      expect(() => createCleaning(LEO, [ANA], `${start}${character}${end}`)).toThrow(NOT_ALLOWED);
+    }));
+  });
+});
+
+// `domingos` is a very common word, so it is a name only if it is written like the name.
+describe('a student called Domingos', () => {
+  const students: Student[] = [ANA, { number: 20, name: 'Domingos Teste', nicknames: [] }];
+
+  it('does not take the word for Sundays', () => {
+    expect(chatWith(students, [7]).clean('aos domingos não vou')).toEqual(result('aos domingos não vou'));
+  });
+
+  it('is hidden if it is written like the name', () => {
+    expect(chatWith(students, [7]).clean('o Domingos não vai')).toEqual(result('o [removido] não vai', []));
+  });
+});
+
+describe('a nickname with signs', () => {
+  const students: Student[] = [{ number: 7, name: 'Zuleica Teste', nicknames: ['J.P.', 'ju_fit', 'Dona Zu'] }];
+
+  it.each([
+    ['o J.P. não vem', 'o Aluno7. não vem'],
+    ['a ju_fit vem', 'a Aluno7 vem'],
+    ['a Dona  Zu vem', 'a Aluno7 vem'],
+    ['a Dona-Zu vem', 'a Aluno7 vem'],
+  ])('is found as it was registered: %s', (message, claude) => {
+    expect(chatWith(students, [7]).clean(message)).toEqual(result(claude));
+  });
+
+  it.each(['o JP vem', 'o J P vem', 'o J-P vem', 'a ju fit vem', 'a dona.zu vem', 'a dona_zu vem'])('is not found with other signs: %s', (message) => {
+    expect(chatWith(students, [7]).clean(message)).toEqual(result(message));
   });
 });
 
@@ -285,6 +395,17 @@ describe('a text that was cleaned before', () => {
     const again = clean(first.text, [7]);
     expect(again).toEqual(result('a [removido] não vai', []));
   });
+
+  // S40: a saved text has the real names. The check of the types runs this test.
+  it('does not fit into alreadyCleaned if it is a saved text', () => {
+    const { clean, toSave } = createCleaning(LEO, [ANA], BOT);
+    const first = clean('a Ana não vai', [7]);
+    if (!first.cleaned) throw new Error(first.reason);
+    const saved = toSave(first.text);
+    // @ts-expect-error a saved text must never go to Claude
+    const again = alreadyCleaned(saved);
+    expect(again).toBe('a Ana não vai');
+  });
 });
 
 describe('where a name begins and ends', () => {
@@ -304,6 +425,11 @@ describe('where a name begins and ends', () => {
 
   it('does not take the start of a longer name', () => {
     expect(chat('Ana').clean('a Anaí não vem')).toEqual(result('a Anaí não vem'));
+  });
+
+  // A named gap of the design.
+  it.each(['valeu #AnaSouza', 'aAna não vem'])('does not find a name that touches a letter: %s', (message) => {
+    expect(chat('Ana').clean(message)).toEqual(result(message));
   });
 
   it('is not at the next sentence, although it begins with a surname', () => {
@@ -384,8 +510,28 @@ describe('a name in unusual characters', () => {
     ['styled letters', 'a \u{1d400}\u{1d427}\u{1d41a} não vai'],
     ['U+00A0 between the words', 'a Ana\u00a0Souza não vai'],
     ['the dash U+2011 between the words', 'a Ana\u2011Souza não vai'],
+    ['U+115F inside', 'a A\u115fna não vai'],
+    ['U+034F inside', 'a A\u034fna não vai'],
+    ['U+FE0F inside', 'a An\ufe0fa não vai'],
+    ['U+20E3 inside', 'a An\u20e3a não vai'],
+    ['full-width letters', 'a \uff21\uff4e\uff41 não vai'],
+    ['U+1D538 as the first letter', 'a \u{1d538}na não vai'],
   ])('is found with %s', (_what, message) => {
     expect(chat('Ana').clean(message)).toEqual(result('a Aluno7 não vai'));
+  });
+
+  it('is found with U+2102 as its first letter', () => {
+    expect(chat('Pair').clean('a \u2102arla não vai')).toEqual(result('a Aluno9 não vai'));
+  });
+
+  it.each([
+    ['an ordinal with ª', '2ª feira'],
+    ['an ordinal with º', '1º lugar'],
+    ['a square metre', 'uns 20 m²'],
+    ['the emoji U+2139', 'info \u2139\ufe0f'],
+    ['the emoji U+2764', 'vem \u2764\ufe0f'],
+  ])('does not change %s', (_what, message) => {
+    expect(chat('Ana').clean(message)).toEqual(result(message));
   });
 
   it.each([
@@ -548,6 +694,8 @@ describe('a message that cannot be cleaned', () => {
     ['null', null],
     ['a number', 42],
     ['a text with 10,001 characters', 'a Ana'.padEnd(10_001, ' oi')],
+    // S33: one character becomes 18 when the text is made uniform.
+    ['a text with 10,800 characters after it is made uniform', '\ufdfa'.repeat(600)],
   ])('gives the same reason for %s', (_what, original) => {
     expect(chat('Ana').clean(original as unknown as string)).toStrictEqual(STOPPED);
   });

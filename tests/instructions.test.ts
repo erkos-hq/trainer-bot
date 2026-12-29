@@ -42,7 +42,7 @@ const CODE_NAME_IS_NO_PLACEHOLDER = `A code name is not a placeholder: write it 
 
 const HEALTH_IS_NEVER_THE_CLASS = `[SAUDE] is never the class itself: "cancelei o [SAUDE] de hoje" cancels no class. A payment for [SAUDE] is not a payment to the trainer.`;
 
-const REMOVED_PARTS = `[removido] is any other private part. If it is not possible to know the class without it, the answer is not_clear.
+const REMOVED_PARTS = `[removido] is any other private part. It can also hide a date, a time or an amount that stood next to it. If it is not possible to know the class without it, the answer is not_clear. If somebody writes that they paid, and [removido] stands in place of the amount, it is a payment with an empty amount (null).
 
 [removido] can also stand for a person: somebody who is not in this chat, or a name that several people have. It is never a reason to choose a student of this chat. In a group, a message that is only about [removido] changes nothing. In the private chat, it is not_clear, with the trainer to ask. At the start of a sentence, it can also be an ordinary word: "[removido] a mensagem, amanhã fico em casa" is the author saying that they are not coming.
 
@@ -54,8 +54,8 @@ const WHAT_TO_HIDE = `8. WHAT TO HIDE
 Put into "hide" everything private that can still be read, from new and earlier messages:
 - anything about somebody's health.
 - the name of a person, also a nickname or a surname. A code name is not private.
-- a CPF (the Brazilian tax number of a person), a phone number, or the number of another document.
-- an email, a link, a home address, a bank account, or a password.
+- a CPF (the Brazilian tax number of a person), a phone number, a card number, or the number of another document.
+- an email, a link, a username, a home address, a bank account, or a password.
 
 Dates, times, amounts, and the names of places and companies are not private. Each entry has two fields:
 - text: the private text, word for word. The exact words, and no more than needed. Never a placeholder or a code name.

@@ -74,6 +74,52 @@ describe('the list "Linking words"', () => {
   });
 });
 
+// S45: a health detail must not reach Claude because another word stands inside it. `e` is the one linking word that
+// cannot stand inside a phrase.
+describe('a linking word inside a phrase', () => {
+  const INSIDE = wordsOf('Linking words').filter((word) => word !== 'e');
+
+  it.each(INSIDE)('belongs to the health detail: "%s"', (word) => {
+    expect(chat('Ana').text(`hoje passando ${word} mal sim`)).toBe('hoje [SAUDE] sim');
+  });
+
+  it('can be one of several', async () => {
+    const { text } = chat('Ana');
+    await fc.assert(fc.property(fc.array(fc.constantFrom(...INSIDE), { minLength: 1, maxLength: 5 }), (words) => {
+      expect(text(`hoje passando ${words.join(' ')} mal sim`)).toBe('hoje [SAUDE] sim');
+    }));
+  });
+
+  it('cannot be "e", also not together with others', async () => {
+    const { text } = chat('Ana');
+    const some = fc.array(fc.constantFrom(...INSIDE), { maxLength: 3 });
+    await fc.assert(fc.property(some, some, (before, after) => {
+      const message = `hoje passando ${[...before, 'e', ...after].join(' ')} mal sim`;
+      expect(text(message)).toBe(message);
+    }));
+  });
+
+  it.each([
+    ['minha pressão tá muito alta hoje', 'minha [SAUDE] hoje'],
+    ['tá doendo um pouco o joelho', 'tá [SAUDE]'],
+    ['dor leve hoje', '[SAUDE] leve hoje'],
+    ['lesão (joelho direito)', '[SAUDE] (joelho direito)'],
+  ])('is hidden only where it belongs to the detail: %s', (message, claude) => {
+    expect(chat('Ana').text(message)).toBe(claude);
+  });
+
+  it.each([
+    'treino leve de joelho',
+    'posso pegar leve no peito',
+    'passei e mal cheguei',
+    'passando, muito mal',
+    'passando muito, mal',
+    'torci ontem o tornozelo',
+  ])('is no health detail: %s', (message) => {
+    expect(chat('Ana').text(message)).toBe(message);
+  });
+});
+
 describe('where a health detail begins and ends', () => {
   it.each([
     ['has the body parts before and after the health word', 'meu joelho dói e o ombro', 'meu [SAUDE]'],
