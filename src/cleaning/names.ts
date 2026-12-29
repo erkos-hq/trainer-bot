@@ -39,6 +39,17 @@ const USERNAME = /(?<![\p{L}\p{Nd}])@_*\p{L}[\p{L}\p{M}\p{Nd}_.]*/gu;
 export interface Student { number: number; name: string; nicknames: readonly string[] }
 export interface Trainer { name: string; nicknames: readonly string[] }
 
+/** Digits are no words, but they belong to the nickname, with the signs between them and the words: ` 2` in `Bia 2`. */
+interface Nickname { words: readonly Word[]; digitsBefore: string; digitsAfter: string }
+
+/** The place of a name in the message. */
+interface FoundName extends Span {
+  /** How many words it has. */
+  count: number;
+  /** Its first word, as it was registered. */
+  registered: string;
+}
+
 export interface Person {
   /** Aluno7, or Treinador. */
   code: string;
@@ -48,7 +59,7 @@ export interface Person {
   student: Student | null;
   name: readonly Word[];
   /** Without the usernames. */
-  nicknames: readonly (readonly Word[])[];
+  nicknames: readonly Nickname[];
   /** Without the @, in the form of `fold`. */
   usernames: readonly string[];
 }
@@ -92,9 +103,18 @@ function createPerson(who: string, code: string, registered: Trainer, student: S
     here: true,
     student,
     name,
-    nicknames: nicknames.filter(({ isUsername }) => !isUsername).map(({ words }) => words),
+    nicknames: nicknames.filter(({ isUsername }) => !isUsername).map(({ text, words }) => toNickname(text, words)),
     usernames: nicknames.filter(({ isUsername }) => isUsername).map(({ text }) => fold(text.slice(1))),
   };
+}
+
+/** Other signs at the start or the end do not count, so the last full stop of `J.P.` is no part of it. */
+function toNickname(text: string, words: readonly Word[]): Nickname {
+  const before = words.at(0)?.before ?? '';
+  const after = text.slice(words.at(-1)?.end ?? text.length);
+  const digitsBefore = before.slice(before.search(/\p{Nd}|$/u));
+  const [digitsAfter = ''] = /^.*\p{Nd}/su.exec(after) ?? [];
+  return { words, digitsBefore, digitsAfter };
 }
 
 function isNotAllowed(nickname: readonly Word[]): boolean {
@@ -113,12 +133,13 @@ export function findNames(people: readonly Person[], words: readonly Word[], tex
   let next = 0;
   for (const [index, word] of words.entries()) {
     if (index < next) continue;
-    const { length, here } = findLongest(people, (person) => countingLength(person, words, index));
-    if (length === 0) continue;
+    const found = findLongest(people, (person) => countingNames(person, words, index, text));
+    if (found === undefined) continue;
 
-    const canBeWord = length === 1 && VERY_COMMON_WORDS.has(word.plain) && startsSentence(text, word.start);
-    marks.push(markPeople({ start: word.start, end: endOfName(words, index, length) }, NAME_RANK, here, !canBeWord));
-    next = index + length;
+    const { start, end, count, here } = found;
+    const canBeWord = count === 1 && VERY_COMMON_WORDS.has(word.plain) && startsSentence(text, start);
+    marks.push(markPeople({ start, end }, NAME_RANK, here, !canBeWord));
+    next = index + count;
   }
   return marks;
 }
@@ -139,7 +160,7 @@ export function findUsernames(people: readonly Person[], words: readonly Word[],
     const owners = people.filter(({ usernames }) => usernames.includes(username));
     if (owners.length > 0) return markPeople(span, USERNAME_RANK, owners.filter(({ here }) => here));
 
-    return findNameAfterAt(people, words, wordStarts.get(start + 1), span) ?? markPeople(span, USERNAME_RANK, withoutUsername, false);
+    return findNameAfterAt(people, words, wordStarts.get(start + 1), text, span) ?? markPeople(span, USERNAME_RANK, withoutUsername, false);
   });
 }
 
@@ -151,10 +172,10 @@ function endOfUsername(text: string, { start, end }: Span, registered: ReadonlyS
 }
 
 /** `first` is the word after the @. The whole username has to be this word: `@Ana Lima` is a name, but not `@ana_costa`. */
-function findNameAfterAt(people: readonly Person[], words: readonly Word[], first: number | undefined, { start, end }: Span): Mark | undefined {
+function findNameAfterAt(people: readonly Person[], words: readonly Word[], first: number | undefined, text: string, { start, end }: Span): Mark | undefined {
   if (first === undefined || words.at(first)?.end !== end) return undefined;
-  const { length, here } = findLongest(people, (person) => nameLength(person, words, first));
-  return length === 0 ? undefined : markPeople({ start, end: endOfName(words, first, length) }, USERNAME_RANK, here);
+  const found = findLongest(people, (person) => namesOf(person, words, first, text));
+  return found && markPeople({ start, end: found.end }, USERNAME_RANK, found.here);
 }
 
 /** One person gives the code name. Nobody, several people, or a text that may not be their name give [removido]. */
@@ -166,35 +187,39 @@ function markPeople(span: Span, rank: number, here: readonly Person[], isName = 
     : { ...span, rank, to: HIDDEN, possible };
 }
 
-/** The number of words in the longest name, and the people of this chat who have it. The length is 0 if nobody has a name here. */
-function findLongest(people: readonly Person[], lengthOf: (person: Person) => number): { length: number; here: Person[] } {
-  const found = people.map((person) => ({ person, length: lengthOf(person) })).filter(({ length }) => length > 0);
-  const longest = Math.max(0, ...found.map(({ length }) => length));
-  const here = found.filter(({ person, length }) => person.here && length === longest).map(({ person }) => person);
-  return { length: longest, here };
+/** The longest name, and the people of this chat who have it. It is nothing if nobody has a name here. */
+function findLongest(people: readonly Person[], namesHere: (person: Person) => FoundName[]): FoundName & { here: Person[] } | undefined {
+  const found = people.flatMap((person) => namesHere(person).map((name) => ({ name, person, length: name.end - name.start })));
+  const longest = found.toSorted((one, other) => other.length - one.length).at(0);
+  if (longest === undefined) return undefined;
+  // A set, because a nickname can be the same as the first name.
+  const owners = new Set(found.filter(({ length }) => length === longest.length).map(({ person }) => person));
+  return { ...longest.name, here: [...owners].filter(({ here }) => here) };
 }
 
-function endOfName(words: readonly Word[], index: number, length: number): number {
-  return words.at(index + length - 1)?.end ?? 0;
-}
-
-/** Like `nameLength`, but without the names of one word that are only a word here. */
-function countingLength(person: Person, words: readonly Word[], index: number): number {
-  const length = nameLength(person, words, index);
-  if (length !== 1) return length;
-  const names = [person.name.slice(0, 1), ...person.nicknames.filter((nickname) => nickname.length === 1)].flat();
+/** Like `namesOf`, but without the names of one word that are only a word here. */
+function countingNames(person: Person, words: readonly Word[], index: number, text: string): FoundName[] {
   const word = words.at(index);
-  return word !== undefined && names.some((name) => fits(word, name) && countsAlone(word, name, person.here)) ? 1 : 0;
+  return namesOf(person, words, index, text)
+    .filter(({ count, registered }) => count > 1 || (word !== undefined && countsAlone(word, registered, person.here)));
 }
 
-function countsAlone(word: Word, name: Word, here: boolean): boolean {
-  if (VERY_COMMON_WORDS.has(word.plain)) return word.raw === name.raw;
+function countsAlone(word: Word, registered: string, here: boolean): boolean {
+  if (VERY_COMMON_WORDS.has(word.plain)) return word.raw === registered;
   return here || !ORDINARY_WORDS.has(word.plain) || hasCapital(word);
 }
 
-/** How many words from this one on are a name of the person. It is the longest one, or 0. */
-function nameLength(person: Person, words: readonly Word[], index: number): number {
-  return Math.max(fullNameLength(person.name, words, index), ...person.nicknames.map((nickname) => nicknameLength(nickname, words, index)));
+/** The names of the person that begin with this word: the full name, or a part of it, and the nicknames. */
+function namesOf(person: Person, words: readonly Word[], index: number, text: string): FoundName[] {
+  const fullName = placeOf(person.name, words, index, fullNameLength(person.name, words, index));
+  return [...fullName, ...person.nicknames.flatMap((nickname) => findNickname(nickname, words, index, text))];
+}
+
+/** The place of the first `count` words from this one on. */
+function placeOf(name: readonly Word[], words: readonly Word[], index: number, count: number): FoundName[] {
+  const [first, last, registered] = [words.at(index), words.at(index + count - 1), name.at(0)];
+  if (count === 0 || first === undefined || last === undefined || registered === undefined) return [];
+  return [{ start: first.start, end: last.end, count, registered: registered.raw }];
 }
 
 /** The first name, and then other parts of the name in any order, each at most once. */
@@ -215,12 +240,31 @@ function fullNameLength(name: readonly Word[], words: readonly Word[], index: nu
 }
 
 /** Between its words stand the same characters as in the registered nickname, or both are joined: `J.P.`, but not `JP` or `J P`. */
-function nicknameLength(nickname: readonly Word[], words: readonly Word[], index: number): number {
-  const isHere = nickname.every((name, place) => {
+function findNickname({ words: names, digitsBefore, digitsAfter }: Nickname, words: readonly Word[], index: number, text: string): FoundName[] {
+  const isHere = names.every((name, place) => {
     const word = words.at(index + place);
     return word !== undefined && fits(word, name) && (place === 0 || word.before === name.before || (word.joined && name.joined));
   });
-  return isHere ? nickname.length : 0;
+  return placeOf(names, words, index, isHere ? names.length : 0)
+    .filter(({ start, end }) => endsWithDigits(text.slice(0, start), digitsBefore) && startsWithDigits(text.slice(end), digitsAfter))
+    .map((found) => ({ ...found, start: found.start - digitsBefore.length, end: found.end + digitsAfter.length }));
+}
+
+/**
+ * The digits after a nickname. They are no part of a longer row: `R9` is not in `R90`. After a space, they can also be the
+ * start of a date, a time or an amount, as in `a Bia 2/12 não vem`.
+ */
+function startsWithDigits(after: string, digits: string): boolean {
+  if (digits === '') return true;
+  const goesOn = digits.startsWith(' ') ? /^(?:[\p{L}\p{Nd}]|[.,:/-]\p{Nd})/u : /^[\p{L}\p{Nd}]/u;
+  return after.startsWith(digits) && !goesOn.test(after.slice(digits.length));
+}
+
+/** The digits before a nickname, in the same way. */
+function endsWithDigits(before: string, digits: string): boolean {
+  if (digits === '') return true;
+  const goesOn = digits.endsWith(' ') ? /(?:[\p{L}\p{Nd}]|\p{Nd}[.,:/-])$/u : /[\p{L}\p{Nd}]$/u;
+  return before.endsWith(digits) && !goesOn.test(before.slice(0, -digits.length).slice(-2));
 }
 
 /** `conceicao` fits Conceição, but `março` does not fit Marco. */
