@@ -97,11 +97,11 @@ const commands = {
       console.log(`${p.done ? '✔' : '·'} ${t.id} [${t.role}, ${p.model ?? t.model}${p.failed ? `, ${p.failed} failed` : ''}] ${t.title}`);
     }
   },
-  next({ root, card, tasks, progress, save }) {
+  next({ root, card, tasks, progress, save, planAt }) {
     const task = nextTask(tasks, progress);
     if (!task) return console.log(JSON.stringify({ done: true }));
     const done = tasks.filter((t) => progress[t.id]?.done);
-    if (task.role === 'developer' && !readEvidence(root, card, 'red')) return console.log(JSON.stringify({ gate: 'red', note: 'All test tasks are done. Pass the red gate and move the card to Green, then ask again.' }));
+    if (task.role === 'developer' && !(readEvidence(root, card, 'red')?.at > planAt)) return console.log(JSON.stringify({ gate: 'red', note: 'All test tasks are done. Pass the red gate and move the card to Green, then ask again.' }));
     const p = progress[task.id] ?? { failed: 0 };
     const model = modelFor(task, p.failed) ?? fail(`${task.id} failed ${TRIES} times, up to the strongest model. The task is wrong, not the agent. Move the card to Rethink.`);
     save({ ...progress, [task.id]: { ...p, model, start: head(root) } });
@@ -143,7 +143,10 @@ await main(import.meta.url, ([name, ...args]) => {
   if (!config) fail('Run this inside a repo that has factory/config.json.');
   const card = currentCard(root) ?? fail('Work in `claude --worktree card-<n>`.');
   if (!Object.hasOwn(commands, name ?? '')) fail(`Unknown command "${name}". Use ${Object.keys(commands).join(', ')}.`);
-  const { tasks } = readEvidence(root, card, 'plan') ?? fail('No plan yet. Start the architect.');
-  const progress = readEvidence(root, card, 'progress')?.tasks ?? {};
-  commands[name]({ root, config, card, tasks, progress, args, save: (t) => writeEvidence(root, card, 'progress', { tasks: t }) });
+  const plan = readEvidence(root, card, 'plan') ?? fail('No plan yet. Start the architect.');
+  const { tasks } = plan;
+  const saved = readEvidence(root, card, 'progress');
+  // Progress from an earlier plan does not count.
+  const progress = saved?.plan === plan.at ? saved.tasks : {};
+  commands[name]({ root, config, card, tasks, progress, args, planAt: plan.at, save: (t) => writeEvidence(root, card, 'progress', { plan: plan.at, tasks: t }) });
 });
