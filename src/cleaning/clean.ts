@@ -1,5 +1,6 @@
 // The entrance of the cleaning: it takes the private parts out of a message before Claude gets it. See design 0026.
 import type { Chat, Message, PlannedClass } from '../reader/chat.ts';
+import { findHealthDetails } from './health-details.ts';
 import { codeName, createPeople, findNames, findUsernames, nameToSave, TRAINER, type Person, type Student, type Trainer } from './names.ts';
 import { findWords, fold, makeUniform, mergeMarks, replaceMarks, type HiddenPerson, type Mark, type Word } from './text.ts';
 
@@ -112,6 +113,7 @@ function findMarks(text: string, people: readonly Person[], bot: string): Mark[]
     ...findTyped(folded, TYPED_PLACEHOLDER),
     ...findOrdinaryTrainer(words),
     ...findNames(people, words, text),
+    ...findHealthDetails(words),
   ];
 }
 
