@@ -1,0 +1,162 @@
+// The entrance of the cleaning: it takes the private parts out of a message before Claude gets it. See design 0026.
+import type { Chat, Message, PlannedClass } from '../reader/chat.ts';
+import { codeName, createPeople, findNames, findUsernames, nameToSave, TRAINER, type Person, type Student, type Trainer } from './names.ts';
+import { findWords, fold, makeUniform, mergeMarks, replaceMarks, type HiddenPerson, type Mark, type Word } from './text.ts';
+
+export type { Student, Trainer } from './names.ts';
+export type { HiddenPerson } from './text.ts';
+
+declare const forClaude: unique symbol;
+declare const forSaving: unique symbol;
+
+/** A text that Claude may read. */
+export type ForClaude = string & { readonly [forClaude]: true };
+/** A text that the bot may save. */
+export type ForSaving = string & { readonly [forSaving]: true };
+/** Any other text. */
+export type Original<T extends string> = T extends ForClaude | ForSaving ? never : T;
+
+export type Cleaned =
+  | { cleaned: true; text: ForClaude; hiddenPeople: HiddenPerson[] }
+  | { cleaned: false; reason: string };
+
+export interface Cleaning {
+  /** `here` has the numbers of the students of this chat. In the private chat of the trainer, these are all. */
+  clean: <T extends string>(original: Original<T>, here: readonly number[]) => Cleaned;
+  toSave: (text: ForClaude) => ForSaving;
+  whoIs: (codeName: string) => Student | 'trainer' | null;
+}
+
+/** A chat before the code names are put in. It has no field for a real name. */
+export interface CleanedChat extends Pick<Chat, 'kind' | 'now'> {
+  students: readonly number[];
+  plan: readonly (Pick<PlannedClass, 'weekday' | 'time'> & { students: readonly number[] })[];
+  earlierMessages: readonly CleanedMessage[];
+  newMessages: readonly CleanedMessage[];
+}
+export interface CleanedMessage extends Pick<Message, 'id' | 'at'> {
+  from: number | 'trainer' | 'bot';
+  /** With a photo, this is the text under it, and it can be empty. */
+  text: ForClaude;
+  photo: boolean;
+}
+
+const NOT_REGISTERED = 'a student of the chat is not registered';
+const STOPPED = 'the cleaning stopped with an error';
+
+/** The longest message in Telegram has 4,096 characters. The limit keeps a very long text from blocking the bot. */
+const MOST_CHARACTERS = 10_000;
+
+const REMOVED = '[removido]';
+/** The word `Treinador`, so that nobody can type the code name of the trainer. */
+const ORDINARY_TRAINER = 'treinador';
+
+/** The place in the list under "How the rules work together" for everything that somebody types like the bot. */
+const TYPED_RANK = 4;
+
+// For a text in the form of `fold`.
+const TYPED_CODE_NAME = /(?<!\p{L})alun[oa][-_]?\p{Nd}+/gu;
+const TYPED_PLACEHOLDER = /\[(?:saude|numero|removido|foto)\]/g;
+
+// For the version for Claude.
+const WHOLE_CODE_NAME = /(?<![\p{L}\p{Nd}])(?:Aluno\d+|Treinador)(?![\p{L}\p{Nd}])/gu;
+const OTHER_PLACEHOLDER = /\[(?:SAUDE|NUMERO)\]/g;
+
+/**
+ * One cleaning is enough for all chats. A mistake in the list of people is an error here, and not when a message arrives.
+ * `bot` is the username of the bot in Telegram, without the @.
+ */
+export function createCleaning(trainer: Trainer, registered: readonly Student[], bot: string): Cleaning {
+  const people = createPeople(trainer, registered);
+  const numbers = new Set(registered.map(({ number }) => number));
+  const byCodeName = new Map(people.map((person) => [person.code, person]));
+  const savedNames = new Map(people.map((person) => [person.code, nameToSave(person, people, person.student?.name ?? trainer.name)]));
+
+  return {
+    clean: (original, here) => {
+      if (!here.every((number) => numbers.has(number))) return { cleaned: false, reason: NOT_REGISTERED };
+      try {
+        // A new list each time, because all chats use the other one.
+        const peopleNow = people.map((person) => ({ ...person, here: person.student === null || here.includes(person.student.number) }));
+        return cleanText(original, peopleNow, bot);
+      } catch {
+        // The error is dropped, because it can contain the message.
+        return { cleaned: false, reason: STOPPED };
+      }
+    },
+    toSave: (text) =>
+      text
+        .replace(OTHER_PLACEHOLDER, REMOVED)
+        .replace(WHOLE_CODE_NAME, (code) => savedNames.get(code) ?? code) as ForSaving,
+    whoIs: (code) => {
+      const person = byCodeName.get(code);
+      return person === undefined ? null : person.student ?? 'trainer';
+    },
+  };
+}
+
+function cleanText(original: string, people: readonly Person[], bot: string): Cleaned {
+  if (original.length > MOST_CHARACTERS) throw new Error('the text is too long');
+  const uniform = makeUniform(original);
+  const { text, hiddenPeople } = replaceMarks(uniform, mergeMarks(findMarks(uniform, people, bot)));
+  return { cleaned: true, text: text as ForClaude, hiddenPeople };
+}
+
+/** What every rule wants to replace. No rule sees the result of another one. */
+function findMarks(text: string, people: readonly Person[], bot: string): Mark[] {
+  const words = findWords(text);
+  const folded = fold(text);
+  return [
+    ...findUsernames(people, words, text, bot),
+    ...findTyped(folded, TYPED_CODE_NAME).map((mark) => ({ ...mark, possible: [] })),
+    ...findTyped(folded, TYPED_PLACEHOLDER),
+    ...findOrdinaryTrainer(words),
+    ...findNames(people, words, text),
+  ];
+}
+
+function findTyped(folded: string, pattern: RegExp): Mark[] {
+  return Array.from(folded.matchAll(pattern), ({ 0: typed, index: start }) => (
+    { start, end: start + typed.length, rank: TYPED_RANK, to: REMOVED }
+  ));
+}
+
+function findOrdinaryTrainer(words: readonly Word[]): Mark[] {
+  return words
+    .filter(({ folded }) => folded === ORDINARY_TRAINER)
+    .map(({ start, end }) => ({ start, end, rank: TYPED_RANK, to: ORDINARY_TRAINER }));
+}
+
+/** The chat for the reader, with code names in every field. */
+export function toReaderChat({ kind, now, students, plan, earlierMessages, newMessages }: CleanedChat): Chat {
+  return {
+    kind,
+    now,
+    trainer: TRAINER,
+    students: students.map(codeName),
+    plan: plan.map((planned) => ({ students: planned.students.map(codeName), weekday: planned.weekday, time: planned.time })),
+    earlierMessages: earlierMessages.map(toReaderMessage),
+    newMessages: newMessages.map(toReaderMessage),
+  };
+}
+
+function toReaderMessage({ id, at, from, text, photo }: CleanedMessage): Message {
+  return { id, at, from: authorOf(from), text: photo ? withPhoto(text) : text };
+}
+
+function authorOf(from: CleanedMessage['from']): string {
+  if (from === 'bot') return from;
+  return from === 'trainer' ? TRAINER : codeName(from);
+}
+
+function withPhoto(text: string): string {
+  return text === '' ? '[foto]' : `[foto] ${text}`;
+}
+
+/**
+ * Gives a text its type back that was cleaned before, for example after it was stored. It is also for the bot's own
+ * messages, which have code names from the start. It does not clean anything, so it is never for a message that arrives.
+ */
+export function alreadyCleaned(text: string): ForClaude {
+  return text as ForClaude;
+}
