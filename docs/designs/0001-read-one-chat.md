@@ -4,7 +4,7 @@
 *   **Status:** Waiting for the owner's approval
 *   **Date:** 2026-12-28
 *   **Card:** [#1](https://github.com/erkos-hq/trainer-bot/issues/1)
-*   **Changed by:** [design 0030](0030-harden-the-reader.md). Where the two differ, design 0030 applies
+*   **Changed by:** [design 0030](0030-harden-the-reader.md), and [design 0026](0026-hide-private-data.md) for the instructions. Where they differ from this document, they apply
 
 --------------------------------------------------------------------------------
 
