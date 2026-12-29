@@ -1,4 +1,6 @@
-// Everything that knows people: the names in a message, and the check of the list of people.
+// Everything that knows people: the names in a message, and the check of the list of people. W4 to W6 are rules under
+// "Where a link, an email or a username begins and ends" in design 0026.
+import { endBeforeHalf, endBeforeWord } from './addresses.ts';
 import { findWords, fold, makeUniform, toSet, trimEnd, type Mark, type Span, type Word } from './text.ts';
 
 // The two lists are copied from "Word lists" in design 0026. They are changed there first.
@@ -10,7 +12,7 @@ const VERY_COMMON_WORDS = toSet(`
   né, no, nó, nos, nós, num, oi, ou, pai, mãe, pra, pro, que, quem, sá, sai, se, sé, sei, sem, ser, si, sim, so, só, sou,
   ta, tá, tão, te, tê, tem, ter, teu, tô, tu, um, uma, vai, vão, vem, ver, vi, via, vir, viu, vô, vó, vou, janeiro,
   fevereiro, março, marco, abril, maio, junho, julho, agosto, setembro, outubro, novembro, dezembro, segunda, terça,
-  quarta, quinta, sexta, sábado, domingo, dores
+  quarta, quinta, sexta, sábado, domingo, domingos, dores
 `);
 
 /** For students from other groups, they are a name only with a capital letter. */
@@ -32,7 +34,7 @@ const HIDDEN = '[removido]';
 const USERNAME_RANK = 2;
 const NAME_RANK = 5;
 
-const USERNAME = /(?<![\p{L}\p{Nd}])@\p{L}[\p{L}\p{M}\p{Nd}_.]*/gu;
+const USERNAME = /(?<![\p{L}\p{Nd}])@_*\p{L}[\p{L}\p{M}\p{Nd}_.]*/gu;
 
 export interface Student { number: number; name: string; nicknames: readonly string[] }
 export interface Trainer { name: string; nicknames: readonly string[] }
@@ -121,27 +123,41 @@ export function findNames(people: readonly Person[], words: readonly Word[], tex
   return marks;
 }
 
-/** An @ and a name count only if the whole username is the first word of the name: `@Ana Lima`, but not `@ana_costa`. */
+/** The order counts: the bot, a registered username, a name, and then a username that nobody has registered. */
 export function findUsernames(people: readonly Person[], words: readonly Word[], text: string, bot: string): Mark[] {
   const foldedBot = fold(bot);
+  const registered = new Set([foldedBot, ...people.flatMap(({ usernames }) => usernames)]);
+  const withoutUsername = people.filter(({ here, usernames }) => here && usernames.length === 0);
+  const wordStarts = new Map(words.map(({ start }, index) => [start, index]));
+
   return Array.from(text.matchAll(USERNAME), ({ 0: found, index: start }) => {
-    const written = trimEnd(found, '.');
-    const span = { start, end: start + written.length };
-    const username = fold(written.slice(1));
+    const span = { start, end: endOfUsername(text, { start, end: start + found.length }, registered) };
+    const username = fold(text.slice(start + 1, span.end));
     if (username === foldedBot) return { ...span, rank: USERNAME_RANK, to: 'bot' };
 
-    const owners = people.filter(({ here, usernames }) => here && usernames.includes(username));
-    if (owners.length > 0) return markPeople(span, USERNAME_RANK, owners);
+    // If the owner is in another group, it is nobody of this chat, although somebody here can have this first name.
+    const owners = people.filter(({ usernames }) => usernames.includes(username));
+    if (owners.length > 0) return markPeople(span, USERNAME_RANK, owners.filter(({ here }) => here));
 
-    const first = words.findIndex((word) => word.start === start + 1 && word.end === span.end);
-    if (first === -1) return markPeople(span, USERNAME_RANK, []);
-    const { length, here } = findLongest(people, (person) => nameLength(person, words, first));
-    const end = length === 0 ? span.end : endOfName(words, first, length);
-    return markPeople({ start, end }, USERNAME_RANK, here);
+    return findNameAfterAt(people, words, wordStarts.get(start + 1), span) ?? markPeople(span, USERNAME_RANK, withoutUsername, false);
   });
 }
 
-/** One person gives the code name. Nobody, several people, or a name that can also be a word give [removido]. */
+/** A registered username ends at its first point (W5). Any other one leaves the half of a date (W6) and deciding words (W4). */
+function endOfUsername(text: string, { start, end }: Span, registered: ReadonlySet<string>): number {
+  const [first = ''] = text.slice(start, end).split('.', 1);
+  if (registered.has(fold(first.slice(1)))) return start + first.length;
+  return start + endBeforeWord(trimEnd(text.slice(start, endBeforeHalf(text, start, end)), '.'));
+}
+
+/** `first` is the word after the @. The whole username has to be this word: `@Ana Lima` is a name, but not `@ana_costa`. */
+function findNameAfterAt(people: readonly Person[], words: readonly Word[], first: number | undefined, { start, end }: Span): Mark | undefined {
+  if (first === undefined || words.at(first)?.end !== end) return undefined;
+  const { length, here } = findLongest(people, (person) => nameLength(person, words, first));
+  return length === 0 ? undefined : markPeople({ start, end: endOfName(words, first, length) }, USERNAME_RANK, here);
+}
+
+/** One person gives the code name. Nobody, several people, or a text that may not be their name give [removido]. */
 function markPeople(span: Span, rank: number, here: readonly Person[], isName = true): Mark {
   const possible = here.map(({ code }) => code);
   const [code] = possible;
@@ -198,10 +214,11 @@ function fullNameLength(name: readonly Word[], words: readonly Word[], index: nu
   return length;
 }
 
+/** Between its words stand the same characters as in the registered nickname, or both are joined: `J.P.`, but not `JP` or `J P`. */
 function nicknameLength(nickname: readonly Word[], words: readonly Word[], index: number): number {
   const isHere = nickname.every((name, place) => {
     const word = words.at(index + place);
-    return word !== undefined && fits(word, name) && (place === 0 || word.joined);
+    return word !== undefined && fits(word, name) && (place === 0 || word.before === name.before || (word.joined && name.joined));
   });
   return isHere ? nickname.length : 0;
 }
