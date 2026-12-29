@@ -1,12 +1,20 @@
 // Numbers, links, emails and codes, the ordinary messages that must not change, the known mistakes and gaps, and speed.
-// All data is invented: emails end with example.com, and the CPF numbers in the examples have wrong check digits.
+// All data is invented: emails end with example.com or .test, or have no ending, and the CPF numbers in the examples have
+// wrong check digits.
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { chat, resultOf, rowsOf } from './spec-0026.ts';
+import { chat, resultOf, resultsAfter, rowsOf, wordsOf } from './spec-0026.ts';
 
-describe.each(['A fixed format', 'An ordinary message', 'Known mistake', 'Known gap'])('the messages of the feature file: %s', (scenario) => {
+describe.each(['A fixed format', 'An ordinary message', 'Known mistake', 'Known gap', 'The word directly after'])('the messages of the feature file: %s', (scenario) => {
   it.each(rowsOf(scenario))('$name: $message', (row) => {
     expect(resultOf(row)).toEqual(row);
+  });
+});
+
+// The tables with results in the design. Each title names the rules and the risks that its rows show.
+describe.each(['The rules N1 to N5, L1 and S42', 'The rules W1 to W6, L2 and L3', 'S41 and W4'])('%s', (title) => {
+  it.each(resultsAfter(title))('$text', ({ text, claude }) => {
+    expect(chat('Ana').text(text)).toBe(claude);
   });
 });
 
@@ -37,6 +45,9 @@ describe('a number in unusual characters', () => {
     ['a CPF with U+00A0 before it', 'anota\u00a0123.456.789-00 hoje'],
     ['a phone number with U+00A0 inside', 'anota (11)\u00a098765-4321 hoje'],
     ['a phone number with U+00A0 before it', 'anota\u00a0(11) 98765-4321 hoje'],
+    ['a CPF with U+034F inside', 'anota 123.4\u034f56.789-00 hoje'],
+    ['a CPF in keycap digits', 'anota 123.456.789-00 hoje'.replace(/\d/g, '$&\ufe0f\u20e3')],
+    ['an email with U+FF20', 'anota maria\uff20example.com hoje'],
   ])('is hidden: %s', (_what, message) => {
     expect(chat('Ana').text(message)).toBe('anota [removido] hoje');
   });
@@ -91,7 +102,7 @@ describe('an address', () => {
     expect(chat('Ana').text(message)).toBe(claude);
   });
 
-  it.each('com net org br me app io co ly gl be tv link site online page info dev store shop club fit pro bio ee to gg us pt'.split(' '))('is hidden if it has a slash and the ending .%s', (ending) => {
+  it.each(wordsOf('Endings'))('is hidden if it has a slash and the ending .%s', (ending) => {
     expect(chat('Ana').text(`olha exemplo.${ending}/x hoje`)).toBe('olha [removido] hoje');
   });
 
@@ -142,15 +153,17 @@ describe('a random number in a listed form', () => {
     { name: 'a card with 15 digits', start: '3', length: 15, gaps: [4, 10] },
     { name: 'a CNPJ', start: '', length: 14, gaps: [2, 5, 8, 12] },
     { name: 'a mobile phone with 55', start: '55119', length: 13, gaps: [2, 4, 5, 9] },
+    { name: 'a mobile phone with 55, in groups of three', start: '55119', length: 13, gaps: [2, 4, 7, 10] },
     { name: 'a phone with 55', start: '55113', length: 12, gaps: [2, 4, 8] },
     { name: 'a mobile phone with a zero', start: '0119', length: 12, gaps: [1, 3, 4, 8] },
     { name: 'a phone with a zero', start: '0113', length: 11, gaps: [1, 3, 7] },
     { name: 'a CPF', start: '', length: 11, gaps: [3, 6, 9] },
     { name: 'a mobile phone', start: '119', length: 11, gaps: [2, 3, 7] },
+    { name: 'a mobile phone, in groups of three', start: '119', length: 11, gaps: [2, 5, 8] },
     { name: 'a phone', start: '113', length: 10, gaps: [2, 6] },
     { name: 'a mobile phone without area code', start: '9', length: 9, gaps: [1, 5] },
     { name: 'a phone without area code', start: '33', length: 8, gaps: [4], signs: ['-'] },
-    { name: 'a number of another country', start: '351', length: 12, gaps: [3, 6, 9], signs: ['', ' ', '.', '-'], before: '+' },
+    { name: 'a number of another country', start: '351', length: 12, gaps: [3, 6, 9], signs: ['', ' ', '.', '-', '_', '\n'], before: '+' },
   ];
 
   /** The cleaning keeps some numbers on purpose, or a part of them. They are left out here. */
@@ -162,7 +175,7 @@ describe('a random number in a listed form', () => {
     return hasYear || /^33[05]0-/.test(number);
   }
 
-  function numbersOf({ start, length, gaps, signs = ['', ' ', '.', '-', '/'], before = '' }: Form): fc.Arbitrary<string> {
+  function numbersOf({ start, length, gaps, signs = ['', ' ', '.', '-', '/', '_', '\n'], before = '' }: Form): fc.Arbitrary<string> {
     return fc.tuple(digits(length - start.length), fc.tuple(...gaps.map(() => fc.constantFrom(...signs))))
       .map(([rest, chosen]) => {
         const signAfter = new Map(gaps.map((gap, index) => [gap, chosen.at(index)]));
@@ -188,11 +201,13 @@ describe('a random number in a listed form', () => {
 
 describe('where a number in a listed form begins and ends', () => {
   it.each([
-    ['has up to three characters between two groups', 'cpf 123 - 456 - 789 - 00 hoje', 'cpf [removido] hoje'],
-    ['does not have four characters between two groups', 'cpf 123    456 789 00 hoje', 'cpf 123    456 789 00 hoje'],
+    ['has up to four characters between two groups', 'liga (11) - 3333 4444', 'liga [removido]'],
+    ['does not have five characters between two groups', 'cpf 123     456 789 00 hoje', 'cpf 123     456 789 00 hoje'],
+    ['has a dash with spaces around it, without an area code', 'liga 3333 - 4444 hoje', 'liga [removido] hoje'],
     ['has the + and the brackets', 'liga +55 (11) 98765-4321 hoje', 'liga [removido] hoje'],
-    ['does not begin in the middle of an amount', 'supino 1.100 120 150 20', 'supino 1.100 120 150 20'],
-    ['ends with the group that reaches 10 digits after a +', 'liga +1 202 555 0143 900', 'liga [removido] 900'],
+    ['leaves the second part of an amount before it', 'supino 1.100 120 150 20', 'supino 1.100 [removido]'],
+    ['does not keep a first group that looks like a day and a month', 'cartão 1212 3456 7890 1234 hoje', 'cartão [removido] hoje'],
+    ['has up to 15 digits after a +', 'liga +1 202 555 0143 900', 'liga [removido]'],
     ['has at least 8 digits after a +', 'liga +290 22158 hoje', 'liga [removido] hoje'],
     ['does not have only 7 digits after a +', 'liga +290 2215 hoje', 'liga +290 2215 hoje'],
     ['is not a date', '22/12 98765-4321', '22/12 [removido]'],
@@ -262,6 +277,216 @@ describe('a "copia e cola" code', () => {
     ['in capital letters', startOfCode('+5511987654321', '900.50', 'FULANO DE TAL', 'SAO PAULO', 'BR.GOV.BCB.PIX')],
   ])('is hidden up to the end of its line if it is damaged, %s', (_what, damaged) => {
     expect(chat('Ana').text(`paga ${damaged} hoje não vou\namanhã eu vou`)).toBe('paga [removido]\namanhã eu vou');
+  });
+});
+
+/** Every message that does not give exactly this result, with what Claude gets. */
+function otherResults(expected: readonly { message: string; claude: string }[]): string[] {
+  const { text } = chat('Ana');
+  return expected
+    .map(({ message, claude }) => ({ message, claude, found: text(message) }))
+    .filter(({ claude, found }) => found !== claude)
+    .map(({ message, found }) => `${message} -> ${found}`);
+}
+
+/** One kind of private value with its spellings, from the table under "G2 and S35, the neighbours" in the design. */
+interface Kind { name: string; first: string; others: string[] }
+
+/** A private value in a message, and what stands directly around it. */
+interface Placed { before: string; value: string; after: string; isNumber: boolean; valueBefore?: string }
+
+// G2, G3 and S35. The first build hid a value only if nothing unusual touched it, and no test had shown this.
+describe('a value next to a neighbour', () => {
+  const ADDRESSES: Kind[] = [
+    { name: 'An email', first: 'maria@example.com', others: ['maria.souza+aula@mail.example.com', 'MARIA_77@example.com.br', 'maria@souza.fit.test', 'maria-souza@exemplo.test'] },
+    { name: 'An email without its ending', first: 'maria.souza@gmail', others: ['insta@mariasilva', 'maria@hot_mail', 'mari4@gmail'] },
+    {
+      name: 'A link with http',
+      first: 'https://exemplo.com/x',
+      others: [
+        'HTTPS://EXEMPLO.XYZ',
+        'https://maps.google.com/?q=-23.550520,-46.633308',
+        'https://www.google.com/maps/place/Rua+das+Flores,+77+-+Centro',
+        'https://x.com/a(b)c',
+        'https://x.com/p?q=a;b|c',
+      ],
+    },
+    { name: 'A link with www', first: 'www.exemplo.com', others: ['www.fit-mariasilva.academy'] },
+    { name: 'A link that ends with .br', first: 'loja.com.br', others: ['maria-silva.adv.br'] },
+    { name: 'A link with a slash', first: 'instagram.com/exemplo', others: ['wa.me/mariasilva', 'exemplo.com:8080/x'] },
+    { name: 'A username', first: '@maria.silva', others: ['@_maria', '@maria_silva77'] },
+    { name: 'A random key', first: '123e4567-e89b-42d3-a456-4266554abcde', others: [] },
+    { name: 'A CNPJ with letters', first: '45.ABC.345/01DE-35', others: ['45.abc.345/01de35', '12ABC34501DE35'] },
+  ];
+  const NUMBERS: Kind[] = [
+    {
+      name: 'A card with 16 digits',
+      first: '4111 1111 1111 1111',
+      others: ['4111-1111-1111-1111', '4111.1111.1111.1111', '4111  1111  1111  1111', '4111 - 1111 - 1111 - 1111', '4111\n1111\n1111\n1111', '41111111 11111111'],
+    },
+    { name: 'A card with 15 digits', first: '3711 123456 71234', others: ['3711-123456-71234'] },
+    { name: 'A CNPJ', first: '45.345.678/0001-00', others: ['45345678000100', '45 345 678 0001 00', '45.345.678 0001-00'] },
+    {
+      name: 'A CPF',
+      first: '123.456.789-00',
+      others: ['123 456 789 00', '12345678900', '123-456-789-00', '123456789-00', '123.456.789/00', '123_456_789_00', '123.456.789 - 00'],
+    },
+    {
+      name: 'A mobile phone with 55',
+      first: '+55 11 98765-4321',
+      others: ['55 11 98765 4321', '+55(11)98765-4321', '+5511987654321', '+55 (11) 9 8765-4321', '55-11-98765-4321'],
+    },
+    { name: 'A phone with 55', first: '55 11 3333 4444', others: ['+55 11 3333-4444'] },
+    { name: 'A mobile phone with a zero', first: '011 98765 4321', others: ['(011) 98765-4321', '0 11 98765-4321'] },
+    { name: 'A phone with a zero', first: '011 3333 4444', others: [] },
+    {
+      name: 'A mobile phone',
+      first: '11 98765 4321',
+      others: ['(11) 98765-4321', '11987654321', '11.98765.4321', '11 9 8765 4321', '11-98765-4321', '11 98765_4321'],
+    },
+    { name: 'A phone', first: '11 3333 4444', others: ['(11) 3333-4444', '1133334444'] },
+    { name: 'A mobile phone without area code', first: '98765-4321', others: ['98765 4321', '9 8765-4321', '987654321'] },
+    { name: 'A phone without area code', first: '3333-4444', others: [] },
+    {
+      name: 'A number of another country',
+      first: '+351 912 345 678',
+      others: [
+        '+351 91 234 56 78', '+351912345678', '+33 6 13 34 56 78', '+49 1512 3456 789', '+44 7911 123456',
+        '+44 (20) 7911-1234', '+358 40 123 45 67', '+54 9 11 2345-6789', '+86 138 0013 8000',
+      ],
+    },
+    { name: 'A card in one piece', first: '4111111111111111', others: [] },
+    {
+      name: 'Single digits',
+      first: '5 4 3 5 4 3 5 4 3 5 4',
+      others: ['5, 4, 3, 5, 4, 3, 5, 4, 3, 5, 4', '5.4.3.5.4.3.5.4.3.5.4', '5-4-3-5-4-3-5-4-3-5-4'],
+    },
+  ];
+  const KINDS = [...ADDRESSES, ...NUMBERS];
+
+  const NEIGHBOURS = ['pix', '18h', '18:30', '22/12', '22/12/2026', '1.640', '900,50', '22', '1640'];
+  const SIGNS = Array.from('.,;:!?/-_=+#&*()|"~$%\'> ');
+  /** These signs never belong to a number. */
+  const SIGNS_OUTSIDE = Array.from(';!?=#&*|"~$%\'>');
+
+  /** The rows of letters and digits with nothing else between them. No value has one in common with a neighbour. */
+  function groupsOf(text: string): string[] {
+    return text.match(/[\p{L}\p{Nd}]+/gu) ?? [];
+  }
+
+  /** Limit L1: the first group of a number stays if it can be the end of a date, a time or an amount before it. */
+  function staysByL1(group: string, { before, value, isNumber }: Placed): boolean {
+    return isNumber && value.startsWith(group) && /^\d{1,3}$/.test(group) && /\d[.,:/-]$/.test(before);
+  }
+
+  /** Every message in which a part of a value is left, with what Claude gets. */
+  function leaksIn(all: readonly Placed[]): string[] {
+    const { text } = chat('Ana');
+    return all.flatMap((placed) => {
+      const { before, value, after, valueBefore = '' } = placed;
+      const message = `oi ${before}${value}${after} tchau`;
+      const claude = text(message);
+      const groups = groupsOf(`${valueBefore} ${value}`);
+      const left = groupsOf(claude).filter((group) => groups.includes(group));
+      // Without these two words the message was not cleaned at all, and then nothing would be left either.
+      const isCleaned = claude.startsWith('oi ') && claude.endsWith(' tchau');
+      const isHidden = left.length === 0 || (left.length === 1 && left.every((group) => staysByL1(group, placed)));
+      return isCleaned && isHidden ? [] : [`${message} -> ${claude}`];
+    });
+  }
+
+  /** The value with the neighbour after it, and with the neighbour before it. */
+  function onBothSides(value: string, isNumber: boolean, signs: readonly string[], neighbours: readonly string[]): Placed[] {
+    return signs.flatMap((sign) => neighbours.flatMap((neighbour) => [
+      { before: '', value, after: sign + neighbour, isNumber },
+      { before: neighbour + sign, value, after: '', isNumber },
+    ]));
+  }
+
+  it('has all 24 kinds, 24 signs and 9 neighbours of the design', () => {
+    expect([KINDS.length, new Set(SIGNS).size, NEIGHBOURS.length]).toEqual([24, 24, 9]);
+  });
+
+  describe('one neighbour: nothing of the first spelling is left', () => {
+    it.each(KINDS)('$name', (kind) => {
+      expect(leaksIn(onBothSides(kind.first, NUMBERS.includes(kind), SIGNS, NEIGHBOURS))).toEqual([]);
+    });
+  });
+
+  // Fewer signs and neighbours keep mutation testing short.
+  describe('other spellings: nothing of them is left', () => {
+    it.each(KINDS.filter(({ others }) => others.length > 0))('$name', (kind) => {
+      const signs = Array.from('.,:/-_ ');
+      const neighbours = ['18h', '22/12', '1.640', '900,50', '22'];
+      const all = kind.others.flatMap((value) => onBothSides(value, NUMBERS.includes(kind), signs, neighbours));
+      expect(leaksIn(all)).toEqual([]);
+    });
+  });
+
+  describe('two values: nothing of the two is left', () => {
+    /** Limit L2: the email takes the beginning of the link, and the end of the link stays. */
+    function isKnownGap(first: string, sign: string, second: string): boolean {
+      return first === 'maria.souza@gmail' && second === 'instagram.com/exemplo' && ['.', '-'].includes(sign);
+    }
+
+    it.each(KINDS)('$name', ({ first }) => {
+      const all = SIGNS.flatMap((sign) => KINDS
+        .filter((second) => !isKnownGap(first, sign, second.first))
+        .map((second) => ({ before: first + sign, value: second.first, after: '', isNumber: NUMBERS.includes(second), valueBefore: first })));
+      expect(leaksIn(all)).toEqual([]);
+    });
+  });
+
+  // G3: a neighbour that disappears can be the day of a class or an amount that somebody paid.
+  describe('what stays: the sign and the neighbour', () => {
+    it.each(NUMBERS)('$name', ({ first }) => {
+      expect(otherResults(SIGNS_OUTSIDE.flatMap((sign) => NEIGHBOURS.flatMap((neighbour) => [
+        { message: `oi ${first}${sign}${neighbour} tchau`, claude: `oi [removido]${sign}${neighbour} tchau` },
+        { message: `oi ${neighbour}${sign}${first} tchau`, claude: `oi ${neighbour}${sign}[removido] tchau` },
+      ])))).toEqual([]);
+    });
+
+    it('An email, with every sign after it', () => {
+      expect(otherResults(SIGNS.flatMap((sign) => NEIGHBOURS.map((neighbour) => (
+        { message: `oi maria@example.com${sign}${neighbour} tchau`, claude: `oi [removido]${sign}${neighbour} tchau` }
+      ))))).toEqual([]);
+    });
+  });
+});
+
+// S41: "I am not coming today" must not become "I am coming today", because a link, an email or a username takes a word.
+describe('a deciding word', () => {
+  const WORDS = [
+    ...wordsOf('Deciding words'),
+    ...wordsOf('Beginnings of deciding words').flatMap((beginning) => [beginning, `${beginning}ei`]),
+  ];
+
+  function withoutAccents(word: string): string {
+    return word.normalize('NFD').replace(/\p{M}/gu, '');
+  }
+
+  describe.each([
+    ['as in the list', WORDS],
+    ['in capital letters', WORDS.map((word) => word.toUpperCase())],
+    ['without accents', WORDS.map(withoutAccents)],
+  ])('%s', (_how, words) => {
+    it.each([
+      'instagram.com/exemplo', 'maria@exemplo.test', 'www.exemplo.com', '@maria.silva', 'https://exemplo', 'maria.souza@gmail',
+    ])('stays after %s and a full stop', (value) => {
+      expect(otherResults(words.map((word) => ({ message: `${value}.${word} oi`, claude: `[removido].${word} oi` })))).toEqual([]);
+    });
+  });
+
+  it.each(['maria@example.com', 'maria.souza@gmail', 'instagram.com/exemplo'])('stays before a full stop and %s', (value) => {
+    expect(otherResults(WORDS.map((word) => ({ message: `${word}.${value} oi`, claude: `${word}.[removido] oi` })))).toEqual([]);
+  });
+
+  it.each(['-', '_'])('stays after an email without its ending and %s', (sign) => {
+    expect(otherResults(WORDS.map((word) => ({ message: `maria.souza@gmail${sign}${word} oi`, claude: `[removido]${sign}${word} oi` })))).toEqual([]);
+  });
+
+  it.each(['-', '/', '?', ':', '...', '!', '=', ',', ';', ')'])('stays after a link with a path and %s', (sign) => {
+    expect(otherResults(WORDS.map((word) => ({ message: `instagram.com/exemplo${sign}${word} oi`, claude: `[removido]${sign}${word} oi` })))).toEqual([]);
   });
 });
 
@@ -383,7 +608,10 @@ describe('the accepted mistakes and gaps for numbers and addresses', () => {
 
 // S33: a text that is made to be slow must not stop the bot. This is the only test with a real clock.
 describe('a text that is made to be slow', () => {
-  it.each(['mal o ', '1 ', '1.', '1/2 ', 'Vi. ', 'dor no ', 'Ana ', '000201', '@a.', '(11) ', 'www.', '[saude', '6304AAAA', 'a-'])('is cleaned in less than 1 second, with 10,000 characters: %j', (part) => {
+  it.each([
+    'mal o ', '1 ', '1.', '1/2 ', 'Vi. ', 'dor no ', 'Ana ', '000201', '@a.', '(11) ', 'www.', '[saude', '6304AAAA', 'a-',
+    'a@', 'a.b@', 'a.com/', '1 2,', '11 ', '4111 ', '1-', '.nao', '12.ABC.', '\u034f', 'a.com/x,', 'a.br/,', 'www.a/(', '22/12,',
+  ])('is cleaned in less than 1 second, with 10,000 characters: %j', (part) => {
     const { clean } = chat('Ana');
     const message = part.repeat(10_000).slice(0, 10_000);
     const start = performance.now();

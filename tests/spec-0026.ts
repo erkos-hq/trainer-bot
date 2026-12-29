@@ -1,5 +1,5 @@
 // Helper for the tests of design 0026. It reads the people, the chats and the messages from the feature file, and the
-// word lists from the design. So the tests use what the owner approved, and not a copy of it.
+// word lists and the tables of results from the design. So the tests use what the owner approved, and not a copy of it.
 // Whatever is not found is an error. Otherwise a test could pass with an empty list.
 import { readFileSync } from 'node:fs';
 import { createCleaning, type Cleaned, type Student, type Trainer } from '../src/cleaning/clean.ts';
@@ -126,6 +126,31 @@ export function rowsOf(scenario: string): Row[] {
 export function resultOf({ name, message }: Row): Row {
   const { text, save } = chat(name);
   return { name, message, claude: text(message), saved: save(message) };
+}
+
+/** One text in backticks. In the design, `\n` in it stands for a line break. */
+function textInBackticks(written: string): string {
+  const [, text] = /^`([^`]+)`$/.exec(written) ?? [];
+  if (text === undefined) throw new Error(`this cell is not one text in backticks: ${written}`);
+  return text.replaceAll(String.raw`\n`, '\n');
+}
+
+/**
+ * What has to come out for each text in the first table with the columns "Text" and "Result" after this title of the
+ * design. The title is bold there and ends with a full stop. The result "stays" is the text itself.
+ */
+export function resultsAfter(title: string): { text: string; claude: string }[] {
+  const bold = `**${title}.**`;
+  const places = DESIGN.filter((line) => line.includes(bold)).length;
+  if (places !== 1) throw new Error(`the design has to have this title in one line, and has it in ${String(places)}: ${title}`);
+  const titlesOfColumns = lineAfter(DESIGN, lineAfter(DESIGN, 0, bold), '| Text | Result |') - 1;
+  return tableAt(DESIGN, titlesOfColumns)
+    .filter((row) => cell(row, 'Text') !== ':-')
+    .map((row) => {
+      const text = textInBackticks(cell(row, 'Text'));
+      const result = cell(row, 'Result');
+      return { text, claude: result === 'stays' ? text : textInBackticks(result) };
+    });
 }
 
 /** The words and phrases of a list, by its exact name in the first column of the table under "Word lists". */
