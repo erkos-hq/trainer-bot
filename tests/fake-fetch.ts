@@ -1,6 +1,8 @@
-/** One request that Anthropic's package wanted to send. */
+/** One request that the code wanted to send. */
 export interface SentRequest {
   url: string;
+  method: string;
+  redirect: string;
   headers: Headers;
   body: string;
   signal: AbortSignal;
@@ -12,6 +14,8 @@ export function fakeFetch(answer: (sent: SentRequest) => Response | Promise<Resp
   const fetch: typeof globalThis.fetch = async (input, init) => {
     const sent: SentRequest = {
       url: input instanceof Request ? input.url : String(input),
+      method: init?.method ?? 'GET',
+      redirect: init?.redirect ?? 'follow',
       headers: new Headers(init?.headers),
       body: typeof init?.body === 'string' ? init.body : '',
       signal: init?.signal ?? new AbortController().signal,
