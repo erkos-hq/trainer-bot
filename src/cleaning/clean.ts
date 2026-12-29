@@ -1,8 +1,10 @@
 // The entrance of the cleaning: it takes the private parts out of a message before Claude gets it. See design 0026.
 import type { Chat, Message, PlannedClass } from '../reader/chat.ts';
+import { findAddresses, findCnpjWithLetters, findPixCodes, findRandomKeys } from './addresses.ts';
 import { findHealthDetails } from './health-details.ts';
 import { codeName, createPeople, findNames, findUsernames, nameToSave, TRAINER, type Person, type Student, type Trainer } from './names.ts';
-import { findWords, fold, makeUniform, mergeMarks, replaceMarks, type HiddenPerson, type Mark, type Word } from './text.ts';
+import { findKnownNumbers, findLongNumbers, findSingleDigits } from './numbers.ts';
+import { findWords, fold, makeUniform, mergeMarks, replaceMarks, type HiddenPerson, type Mark, type Span, type Word } from './text.ts';
 
 export type { Student, Trainer } from './names.ts';
 export type { HiddenPerson } from './text.ts';
@@ -52,7 +54,10 @@ const REMOVED = '[removido]';
 /** The word `Treinador`, so that nobody can type the code name of the trainer. */
 const ORDINARY_TRAINER = 'treinador';
 
-/** The place in the list under "How the rules work together" for everything that somebody types like the bot. */
+// The places in the list under "How the rules work together". `TYPED_RANK` is for everything that somebody types like the bot.
+const PIX_CODE_RANK = 1;
+const ADDRESS_RANK = 2;
+const KNOWN_NUMBER_RANK = 3;
 const TYPED_RANK = 4;
 
 // For a text in the form of `fold`.
@@ -108,13 +113,22 @@ function findMarks(text: string, people: readonly Person[], bot: string): Mark[]
   const words = findWords(text);
   const folded = fold(text);
   return [
+    ...hide(findPixCodes(text), PIX_CODE_RANK),
+    // Before the usernames, so that a name in a link gives no hidden person.
+    ...hide([...findAddresses(text), ...findRandomKeys(text)], ADDRESS_RANK),
     ...findUsernames(people, words, text, bot),
+    ...hide([...findCnpjWithLetters(text), ...findKnownNumbers(text), ...findSingleDigits(text)], KNOWN_NUMBER_RANK),
     ...findTyped(folded, TYPED_CODE_NAME).map((mark) => ({ ...mark, possible: [] })),
     ...findTyped(folded, TYPED_PLACEHOLDER),
     ...findOrdinaryTrainer(words),
     ...findNames(people, words, text),
+    ...findLongNumbers(text),
     ...findHealthDetails(words),
   ];
+}
+
+function hide(spans: readonly Span[], rank: number): Mark[] {
+  return spans.map((span) => ({ ...span, rank, to: REMOVED }));
 }
 
 function findTyped(folded: string, pattern: RegExp): Mark[] {
