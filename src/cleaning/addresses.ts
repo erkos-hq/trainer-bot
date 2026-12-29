@@ -25,7 +25,7 @@ const PIX_CODE_START = '000201';
 const PIX_CODE_END = /6304(?=[\da-f]{4})/gi;
 const PIX_CODE_END_LENGTH = 8;
 /** A code without its end is still a code if it names the Pix system. */
-const PIX_SYSTEM = /br\.gov\.bcb\.pix/i;
+const PIX_SYSTEM = 'br.gov.bcb.pix';
 
 /** A space, a comma, a bracket and everything else that is not in this list ends a piece. */
 const PIECE = /[\p{L}\p{Nd}.:/?#@!$&'*+=%_~-]+/gu;
@@ -84,7 +84,7 @@ function findDamagedPixCodes(place: Span, text: string): Span[] {
   return split(place, text, '\n').flatMap(({ start, end }) => {
     const line = text.slice(start, end);
     const first = line.indexOf(PIX_CODE_START);
-    return first !== -1 && PIX_SYSTEM.test(line.slice(first)) ? [{ start: start + first, end }] : [];
+    return first !== -1 && line.slice(first).toLowerCase().includes(PIX_SYSTEM) ? [{ start: start + first, end }] : [];
   });
 }
 
