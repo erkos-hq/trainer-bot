@@ -1,6 +1,7 @@
 // Who is meant in a message: names, hidden people, typed code names, the way back to a person, and failures.
-// These tests pass before the rules for health, numbers and addresses exist. So no message in this file has a health
-// word, a long number, a link or an email. The two exceptions say why.
+// The rules for health, numbers and addresses have their own tests. So no message in this file has a long number, a link
+// or an email. Some have a health word, because a body part can be a nickname, and because a health word can stand next
+// to a name. The test of the message that cannot be cleaned has one too, and says why.
 import { inspect } from 'node:util';
 import * as fc from 'fast-check';
 import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
@@ -135,6 +136,10 @@ describe('a very common word that is also a name', () => {
     ['aviso: Vi a aula', 'aviso: [removido] a aula', 'Aluno16'],
     ['"Vi a aula"', '"[removido] a aula"', 'Aluno16'],
     ['\u201cVi a aula\u201d', '\u201c[removido] a aula\u201d', 'Aluno16'],
+    ['bom dia :) Vi a aula', 'bom dia :) [removido] a aula', 'Aluno16'],
+    ['(oi) Vi não vai', '(oi) [removido] não vai', 'Aluno16'],
+    ['- Vi a aula', '- [removido] a aula', 'Aluno16'],
+    ['oi\n -  Vi a aula', 'oi\n -  [removido] a aula', 'Aluno16'],
   ])('is hidden at the start of a sentence, with the person that it can be: %j', (message, claude, possible) => {
     expect(chat('Rosa and Marco').clean(message)).toEqual(result(claude, [possible]));
   });
@@ -146,7 +151,6 @@ describe('a very common word that is also a name', () => {
     ['Rosa/Vi', 'Aluno15/Aluno16'],
     ['Rosa - Vi', 'Aluno15 - Aluno16'],
     ['Rosa & Vi', 'Aluno15 & Aluno16'],
-    ['(oi) Vi não vai', '(oi) Aluno16 não vai'],
     ['oi;Vi', 'oi;Aluno16'],
   ])('is the name in the middle of a sentence: %s', (message, claude) => {
     expect(chat('Rosa and Marco').clean(message)).toEqual(result(claude));
@@ -165,16 +169,24 @@ describe('a very common word that is also a name', () => {
   });
 
   it.each([
-    ['Vi a mensagem, hoje não vou', '[removido] a mensagem, hoje não vou'],
     ['a Vi não vai', 'a [removido] não vai'],
   ])('is nobody of this chat if the person is in another group: %s', (message, claude) => {
     expect(chat('Ana').clean(message)).toEqual(result(claude, []));
   });
 
-  it.each(wordsOf('Very common words'))('counts only if it is written exactly like the nickname: %s', (word) => {
-    const named = chatWith([{ number: 7, name: 'Zuleica Teste', nicknames: [capital(word)] }], [7]);
+  // R1 refuses a nickname of one letter. R2 refuses some words in a nickname, so they are tested as a first name.
+  const words = [...wordsOf('Very common words'), ...wordsOf('Body parts')].filter((word) => word.length > 1);
+  const notInNickname = new Set(wordsOf('Not in a nickname'));
+  const shortForms = new Set(wordsOf('Short forms next to numbers'));
+
+  it.each(words)('counts only if it is written exactly like the name: %s', (word) => {
+    const student: Student = notInNickname.has(word)
+      ? { number: 7, name: `${capital(word)} Teste`, nicknames: [] }
+      : { number: 7, name: 'Zuleica Teste', nicknames: [capital(word)] };
+    const named = chatWith([student], [7]);
     const unnamed = chatWith([{ number: 7, name: 'Zuleica Teste', nicknames: [] }], [7]);
-    expect(named.clean(`oi ${capital(word)}`)).toEqual(result('oi Aluno7'));
+    const expected = shortForms.has(word) ? result('oi [removido]', ['Aluno7']) : result('oi Aluno7');
+    expect(named.clean(`oi ${capital(word)}`)).toEqual(expected);
     // The word `dores` is also a health word. So this compares two results, and does not say what the result is.
     expect(named.clean(`oi ${word}`)).toEqual(unnamed.clean(`oi ${word}`));
   });
@@ -183,7 +195,7 @@ describe('a very common word that is also a name', () => {
 describe('an ordinary word that is also a name', () => {
   it.each(wordsOf('Ordinary words'))('counts for another group only with a capital letter: %s', (word) => {
     const quiteria: Student = { number: 1, name: 'Quitéria Teste', nicknames: [] };
-    const named = chatWith([quiteria, { number: 7, name: 'Zuleica Teste', nicknames: [capital(word)] }], [1]);
+    const named = chatWith([quiteria, { number: 7, name: `${capital(word)} Teste`, nicknames: [] }], [1]);
     const unnamed = chatWith([quiteria, { number: 7, name: 'Zuleica Teste', nicknames: [] }], [1]);
     expect(named.clean(`oi ${capital(word)}`)).toEqual(result('oi [removido]', []));
     expect(named.clean(`oi ${word}`)).toEqual(unnamed.clean(`oi ${word}`));
@@ -1040,5 +1052,302 @@ describe('what may be registered', () => {
         expect(clean(`oi @${text} vem`)).toEqual(result('oi Aluno7 vem'));
       }));
     });
+  });
+});
+
+// The tests below are about who is meant. Unless they name other people, the list has one student with the nicknames.
+function zuleica(...nicknames: string[]): Student {
+  return { number: 7, name: 'Zuleica Teste', nicknames };
+}
+
+/** In the chat of this student. */
+function chatOf(student: Student) {
+  return chatWith([student], [student.number]);
+}
+
+describe('a nickname of several words', () => {
+  const { clean } = chatOf(zuleica('Dona Zu', 'Bom Dia', 'Dona Dias', 'Zu da Praia'));
+
+  it.each([
+    ['a Dona  Zu vem', 'a Aluno7 vem'],
+    ['a Dona-Zu vem', 'a Aluno7 vem'],
+    ['a dona zu vem', 'a Aluno7 vem'],
+    ['o Bom Dia vem', 'o Aluno7 vem'],
+    ['a Dona Dias vem', 'a Aluno7 vem'],
+    ['a zu da praia vem', 'a Aluno7 vem'],
+  ])('is found with its words joined by spaces or a dash: %s', (message, claude) => {
+    expect(clean(message)).toEqual(result(claude));
+  });
+
+  it.each([
+    'a dona.zu vem',
+    'a dona_zu vem',
+    'a dona   zu vem',
+    'bom dia, hoje não vou',
+    'Bom dia, hoje não vou',
+    'a Dona dias 22 e 24 não vem',
+  ])('is not found with other signs, or with a very common last word in small letters: %s', (message) => {
+    expect(clean(message)).toEqual(result(message));
+  });
+});
+
+describe('the first letter of a registered name or nickname', () => {
+  const { clean } = chatOf({ number: 7, name: 'marco pires', nicknames: ['vi'] });
+
+  it('counts as a capital, so the word in small letters stays', () => {
+    expect(clean('não vi a mensagem, eu marco')).toEqual(result('não vi a mensagem, eu marco'));
+  });
+
+  it('counts as a capital, so the word with a capital is the name', () => {
+    expect(clean('a Vi não vem, o Marco vem')).toEqual(result('a Aluno7 não vem, o Aluno7 vem'));
+  });
+});
+
+describe('a name that is registered in capital letters', () => {
+  it('is found with one capital letter, and in capital letters', () => {
+    const { clean } = chatOf({ number: 7, name: 'MARCO PIRES', nicknames: ['DÊ'] });
+    expect(clean('o Marco não vem, a Dê vem, o MARCO vem')).toEqual(result('o Aluno7 não vem, a Aluno7 vem, o Aluno7 vem'));
+  });
+
+  it('is the person, and not a health detail', () => {
+    const { clean } = chatOf({ number: 7, name: 'DORES PRADO', nicknames: [] });
+    expect(clean('a Dores não vem')).toEqual(result('a Aluno7 não vem'));
+  });
+});
+
+describe('words in small letters', () => {
+  it.each([
+    ['Bia Dois', 'a Bia dois dias por semana', 'a Aluno7 dois dias por semana'],
+    ['Bia Dois', 'a Bia Dois não vem', 'a Aluno9 não vem'],
+    ['Seu Zé', 'qual seu horário?', 'qual seu horário?'],
+    ['Seu Zé', 'o seu Zé não vem', 'o Aluno9 não vem'],
+    ['Ti', 'pago pra ti amanhã', 'pago pra ti amanhã'],
+  ])('beside the nickname %s: %s', (nickname, message, claude) => {
+    const { clean } = chatWith([
+      { number: 7, name: 'Quitéria Prova', nicknames: ['Bia'] },
+      { number: 9, name: 'Zuleica Teste', nicknames: [nickname] },
+    ], [7, 9]);
+    expect(clean(message)).toEqual(result(claude));
+  });
+});
+
+describe('a very common word that is a surname', () => {
+  it('stays in small letters after the first name', () => {
+    const { clean } = chatOf({ number: 7, name: 'Ana Faria', nicknames: [] });
+    expect(clean('a Ana faria hoje às 18h')).toEqual(result('a Aluno7 faria hoje às 18h'));
+  });
+
+  it.each([
+    ['@Ana dias 22 e 24 não vem', 'Aluno7 dias 22 e 24 não vem'],
+    ['@Ana Dias não vem', 'Aluno7 não vem'],
+  ])('counts after an @ only with a capital letter: %s', (message, claude) => {
+    expect(chat('Ana').clean(message)).toEqual(result(claude));
+  });
+});
+
+describe('a short form next to a number', () => {
+  it.each([
+    ['paguei RS 500', 'paguei [removido] 500'],
+    ['paguei Rs 500', 'paguei [removido] 500'],
+    ['o RS não vem', 'o [removido] não vem'],
+  ])('is hidden wherever it stands, with the student who can be meant: %s', (message, claude) => {
+    expect(chatOf(zuleica('RS')).clean(message)).toEqual(result(claude, ['Aluno7']));
+  });
+
+  it('stays in small letters', () => {
+    expect(chatOf(zuleica('RS')).clean('paguei rs 500')).toEqual(result('paguei rs 500'));
+  });
+
+  it.each(wordsOf('Short forms next to numbers'))('is never the name of a student from another group: %s', (word) => {
+    const written = word.toUpperCase();
+    const { clean } = chatWith([{ number: 1, name: 'Quitéria Prova', nicknames: [] }, zuleica(written)], [1]);
+    expect(clean(`oi ${written} 500`)).toEqual(result(`oi ${written} 500`));
+  });
+});
+
+describe('a body part that is a nickname', () => {
+  const { clean } = chatOf({ number: 9, name: 'Zuleica Teste', nicknames: ['Cabeça', 'Pê'] });
+
+  it.each([
+    ['tô com dor de cabeça, não vou', 'tô com [SAUDE], não vou'],
+    ['machuquei o pé, não vou hoje', '[SAUDE], não vou hoje'],
+    ['treino em pé hoje', 'treino em pé hoje'],
+    ['o Cabeça tá com dor, não vem', 'o Aluno9, não vem'],
+    ['a Pê não vem', 'a Aluno9 não vem'],
+  ])('is the name only if it is written like the name: %s', (message, claude) => {
+    expect(clean(message)).toEqual(result(claude));
+  });
+
+  it('is hidden with the student who can be meant at the start of a sentence', () => {
+    expect(clean('Cabeça doendo, não vou')).toEqual(result('[removido], não vou', ['Aluno9']));
+  });
+});
+
+// S52: the group of Ana, and the nickname of a student from another group.
+describe('a nickname from another group', () => {
+  const carlos: Student = { number: 8, name: 'Carlos Lima', nicknames: ['Carlinhos', 'Foguete', 'Falto', 'Dona Zu'] };
+
+  /** In the group of Ana, where student 8 is not. */
+  function inGroupOfAna(student: Student) {
+    return chatWith([ANA, student], [7]);
+  }
+
+  it.each([
+    'hoje falto',
+    'Falto hoje',
+    'oi! Falto hoje',
+    'o foguete cancelou',
+    'Foguete cancelou',
+    'oi\nFoguete cancelou',
+  ])('stays if it is not clearly the name: %j', (message) => {
+    expect(inGroupOfAna(carlos).clean(message)).toEqual(result(message));
+  });
+
+  it.each([
+    ['o Foguete cancelou', 'o [removido] cancelou'],
+    ['hoje, Foguete cancelou', 'hoje, [removido] cancelou'],
+    ['o FOGUETE cancelou', 'o [removido] cancelou'],
+    ['o carlinhos cancelou', 'o [removido] cancelou'],
+    ['Carlinhos cancelou', '[removido] cancelou'],
+    ['a dona zu cancelou', 'a [removido] cancelou'],
+    ['Dona zu cancelou', '[removido] cancelou'],
+    ['o carlos cancelou', 'o [removido] cancelou'],
+    ['Carlos cancelou', '[removido] cancelou'],
+    ['o carlos lima cancelou', 'o [removido] cancelou'],
+    ['oi @foguete', 'oi [removido]'],
+  ])('is hidden without possible people: %s', (message, claude) => {
+    expect(inGroupOfAna(carlos).clean(message)).toEqual(result(claude, []));
+  });
+
+  const clearly: [string, string][] = [
+    ['Carlos Lima', 'Carlão'],
+    ['Daniel Lima', 'Dan'],
+    ['José Carlos Lima', 'Carlinhos'],
+    ['Fernanda Lima', 'Nanda'],
+    ['Antônio Lima', 'Toninho'],
+    ['Conceição Lima', 'Ceiça'],
+    ['Eva Lima', 'Evinha'],
+    ['Ivo Lima', 'Ivinho'],
+    ...wordsOf('Usual nicknames').map((word): [string, string] => ['Wyk Wyk', capital(word)]),
+  ];
+
+  it.each(clearly)('is clearly a name, for %s with the nickname %s', (name, nickname) => {
+    const { clean } = inGroupOfAna({ number: 8, name, nicknames: [nickname] });
+    expect(clean(`o ${nickname.toLowerCase()} cancelou`)).toEqual(result('o [removido] cancelou', []));
+    expect(clean(`${nickname} cancelou`)).toEqual(result('[removido] cancelou', []));
+  });
+
+  it.each([
+    ['Carlos Lima', 'Caco'],
+    ['Rita Lima', 'Ri'],
+    ['Eva Lima', 'Xeva'],
+    ['Ivone Lima', 'Ivinha'],
+    ['Nair Lima', 'Xainha'],
+    ['Marina Lima', 'Mar'],
+    ['Valéria Lima', 'Vale'],
+  ])('stays in small letters if it is not clearly a name, for %s with the nickname %s', (name, nickname) => {
+    const { clean } = inGroupOfAna({ number: 8, name, nicknames: [nickname] });
+    const message = `o ${nickname.toLowerCase()} cancelou`;
+    expect(clean(message)).toEqual(result(message));
+  });
+
+  it('wins with two words over the first name of a student of the group', () => {
+    const { clean } = inGroupOfAna({ number: 12, name: 'Ana Lima', nicknames: ['Ana Loira'] });
+    expect(clean('a ana loira cancelou hoje')).toEqual(result('a [removido] cancelou hoje', []));
+  });
+
+  it.each([
+    ['hoje falto', 'hoje Aluno8'],
+    ['o carlinhos cancelou', 'o Aluno8 cancelou'],
+    ['Carlinhos cancelou', 'Aluno8 cancelou'],
+    ['a dona zu cancelou', 'a Aluno8 cancelou'],
+  ])('is the code name in the group of its owner: %s', (message, claude) => {
+    expect(chatWith([ANA, carlos], [8]).clean(message)).toEqual(result(claude));
+  });
+});
+
+describe('a very common word that is the name of a student from another group', () => {
+  it.each(['Vi a mensagem, hoje não vou', 'Marco sexta às 19h'])('stays at the start of a sentence: %s', (message) => {
+    expect(chat('Ana').clean(message)).toEqual(result(message));
+  });
+
+  it('is hidden with a capital letter in the middle of a sentence', () => {
+    expect(chat('Ana').clean('o Marco não vai')).toEqual(result('o [removido] não vai', []));
+  });
+});
+
+// `naum` is a way to write "não".
+describe('a student called Naum', () => {
+  const { clean } = chatOf({ number: 7, name: 'Naum Teste', nicknames: [] });
+
+  it.each([
+    ['naum vou hoje', 'naum vou hoje'],
+    ['o Naum não vem', 'o Aluno7 não vem'],
+  ])('is the name only with a capital letter: %s', (message, claude) => {
+    expect(clean(message)).toEqual(result(claude));
+  });
+
+  it('is hidden with the student who can be meant at the start of a sentence', () => {
+    expect(clean('Naum vou hoje')).toEqual(result('[removido] vou hoje', ['Aluno7']));
+  });
+});
+
+// S48
+describe('an apostrophe', () => {
+  const dAngelo: Student = { number: 20, name: "D'Angelo Souza", nicknames: [] };
+  const angelo: Student = { number: 21, name: 'Angelo Lima', nicknames: [] };
+  const dana: Student = { number: 24, name: 'Dana Reis', nicknames: [] };
+
+  it.each([
+    ["o D'Angelo não vem", 'o Aluno20 não vem'],
+    ['o D\u2019Angelo Souza não vem', 'o Aluno20 não vem'],
+    ['o Dangelo não vem', 'o Aluno20 não vem'],
+    ['o DANGELO SOUZA vem', 'o Aluno20 vem'],
+    ['o Angelo não vem', 'o Aluno21 não vem'],
+    ["a aula d'Angelo", 'a aula Aluno20'],
+    ["a aula d'Angelo Lima", 'a aula Aluno21'],
+    ['nota D no treino', 'nota D no treino'],
+  ])("tells D'Angelo and Angelo apart: %s", (message, claude) => {
+    expect(chatWith([dAngelo, angelo], [20, 21]).clean(message)).toEqual(result(claude));
+  });
+
+  describe.each([
+    ['a chat with both', [7, 24]],
+    ['a chat with only Ana', [7]],
+  ])('before the name Ana, in %s', (_what, here) => {
+    it.each([
+      ["a aula d'Ana hoje", "a aula d'Aluno7 hoje"],
+      ['a aula d\u2019Ana hoje', 'a aula d\u2019Aluno7 hoje'],
+    ])('ends a word, so it is not about Dana: %s', (message, claude) => {
+      expect(chatWith([ANA, dana], here).clean(message)).toEqual(result(claude));
+    });
+  });
+
+  it('in a message is not a name that was registered without one', () => {
+    const { clean } = chatOf({ number: 7, name: 'Dangelo Reis', nicknames: [] });
+    expect(clean("o D'Angelo não vem")).toEqual(result("o D'Angelo não vem"));
+  });
+
+  it.each([
+    ['U+2018', '\u2018'],
+    ['U+00B4', '\u00b4'],
+    ['U+0060', '\u0060'],
+  ])('can be written as %s, in a registered name and in a message', (_name, sign) => {
+    const { clean } = chatOf({ number: 20, name: `D${sign}Angelo Souza`, nicknames: [] });
+    expect(clean(`o D${sign}Angelo não vem`)).toEqual(result('o Aluno20 não vem'));
+    expect(clean(`oi d${sign}Treinador`)).toEqual(result(`oi d${sign}treinador`));
+  });
+
+  it.each([
+    ["a mochila d'Ana", "a mochila d'Aluno7"],
+    ["Ana's treino", "Aluno7's treino"],
+    ["oi d'Treinador, hoje não vou", "oi d'treinador, hoje não vou"],
+    ['oi Treinador\u2019s', 'oi treinador\u2019s'],
+  ])('ends a word next to a name or the word Treinador: %s', (message, claude) => {
+    expect(chat('Ana').clean(message)).toEqual(result(claude));
+  });
+
+  it('ends a word before a typed code name', () => {
+    expect(chat('Ana').clean("oi x'Aluno9 vem")).toEqual(result("oi x'[removido] vem", []));
   });
 });
