@@ -4,7 +4,7 @@
 import { inspect } from 'node:util';
 import * as fc from 'fast-check';
 import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
-import { alreadyCleaned, createCleaning, toReaderChat, type CleanedChat, type Student, type Trainer } from '../src/cleaning/clean.ts';
+import { alreadyCleaned, createCleaning, RefusedError, toReaderChat, type CleanedChat, type Student, type Trainer } from '../src/cleaning/clean.ts';
 import { BOT, chat, chatWith, LEO, resultOf, rowsOf, wordsOf } from './spec-0026.ts';
 
 const NOT_REGISTERED = { cleaned: false, reason: 'a student of the chat is not registered' };
@@ -30,6 +30,17 @@ function result(text: string, ...people: (string[] | null)[]) {
 /** The word with its first letter as a capital. */
 function capital(word: string): string {
   return word.charAt(0).toUpperCase() + word.slice(1);
+}
+
+/** The error that createCleaning throws for this list. */
+function errorOf(students: readonly Student[], trainer: Trainer = LEO): Error {
+  try {
+    createCleaning(trainer, students, BOT);
+  } catch (error) {
+    if (error instanceof Error) return error;
+    throw error;
+  }
+  throw new Error('createCleaning accepted the list');
 }
 
 afterEach(() => {
@@ -246,11 +257,6 @@ describe('where a username ends', () => {
   ])('is at the first point if it is registered, or the one of the bot: %s', (message, claude) => {
     expect(chat('Ana').clean(message)).toEqual(result(claude));
   });
-
-  it('can begin with an underscore', () => {
-    const { clean } = chatWith([{ number: 7, name: 'Zuleica Teste', nicknames: ['@_zu'] }], [7]);
-    expect(clean('oi @_zu')).toEqual(result('oi Aluno7'));
-  });
 });
 
 // S43: the username of somebody in another group is also a first name in this chat.
@@ -274,7 +280,7 @@ describe('a registered username of another group that is a first name in this ch
 describe('the username of the bot', () => {
   const NOT_ALLOWED = new Error('the username of the bot is not allowed');
 
-  it.each(['', '@treino_bot', 'treino bot', ' treino_bot'])('stops the bot at the start if it is "%s"', (username) => {
+  it.each(['', '@treino_bot', 'treino bot', ' treino_bot', '7_bot', '_bot'])('stops the bot at the start if it is "%s"', (username) => {
     expect(() => createCleaning(LEO, [ANA], username)).toThrow(NOT_ALLOWED);
   });
 
@@ -282,8 +288,8 @@ describe('the username of the bot', () => {
     expect(createCleaning(LEO, [ANA], 'Treino_Bot').clean('@treino_BOT vem', [7])).toEqual(result('bot vem'));
   });
 
-  it('is allowed if it has only the letters a to z, digits and underscores', async () => {
-    await fc.assert(fc.property(fc.stringMatching(/^\w{1,32}$/), (username) => {
+  it('is allowed if it begins with a letter and has only the letters a to z, digits and underscores', async () => {
+    await fc.assert(fc.property(fc.stringMatching(/^[A-Za-z]\w{0,31}$/), (username) => {
       expect(() => createCleaning(LEO, [ANA], username)).not.toThrow();
     }));
   });
@@ -307,83 +313,6 @@ describe('a student called Domingos', () => {
 
   it('is hidden if it is written like the name', () => {
     expect(chatWith(students, [7]).clean('o Domingos não vai')).toEqual(result('o [removido] não vai', []));
-  });
-});
-
-describe('a nickname with signs', () => {
-  const students: Student[] = [{ number: 7, name: 'Zuleica Teste', nicknames: ['J.P.', 'ju_fit', 'Dona Zu'] }];
-
-  it.each([
-    ['o J.P. não vem', 'o Aluno7. não vem'],
-    ['a ju_fit vem', 'a Aluno7 vem'],
-    ['a Dona  Zu vem', 'a Aluno7 vem'],
-    ['a Dona-Zu vem', 'a Aluno7 vem'],
-  ])('is found as it was registered: %s', (message, claude) => {
-    expect(chatWith(students, [7]).clean(message)).toEqual(result(claude));
-  });
-
-  it.each(['o JP vem', 'o J P vem', 'o J-P vem', 'a ju fit vem', 'a dona.zu vem', 'a dona_zu vem'])('is not found with other signs: %s', (message) => {
-    expect(chatWith(students, [7]).clean(message)).toEqual(result(message));
-  });
-});
-
-// Only the whole nickname counts. So `R` alone is not the nickname `R9`, and nothing of `R9` is left where it is found.
-describe('a nickname that begins or ends with digits', () => {
-  const students: Student[] = [BRUNO, { number: 9, name: 'Zuleica Teste', nicknames: ['R9', '2Zu', 'Bia 2'] }];
-
-  it.each(['paguei R$ 500', 'a Zu não vem', 'a Bia não vem'])('is not found without its digits: %s', (message) => {
-    expect(chatWith(students, [8, 9]).clean(message)).toEqual(result(message));
-  });
-
-  it('is not found without its digits if the student is in another group', () => {
-    expect(chatWith(students, [8]).clean('paguei R$ 500')).toEqual(result('paguei R$ 500'));
-  });
-
-  it.each([
-    ['o R9 não vem', 'o Aluno9 não vem'],
-    ['o r9 não vem', 'o Aluno9 não vem'],
-    ['a 2Zu não vem', 'a Aluno9 não vem'],
-    ['a Bia 2 não vem', 'a Aluno9 não vem'],
-  ])('is replaced together with its digits: %s', (message, claude) => {
-    expect(chatWith(students, [8, 9]).clean(message)).toEqual(result(claude));
-  });
-
-  it('is hidden together with its digits if the student is in another group', () => {
-    expect(chatWith(students, [8]).clean('o R9 não vem')).toEqual(result('o [removido] não vem', []));
-  });
-
-  it('is told apart from a first name with the same letters', () => {
-    const { clean } = chatWith([{ number: 19, name: 'Bia da Silva', nicknames: [] }, ...students], [9, 19]);
-    expect(clean('a Bia não vem')).toEqual(result('a Aluno19 não vem'));
-    expect(clean('a Bia 2 não vem')).toEqual(result('a Aluno9 não vem'));
-  });
-
-  describe('with any letters and digits', () => {
-    // No word of the lists, and no name in these tests, has only these letters. The numbers are too short to be hidden.
-    const letters = fc.stringMatching(/^[kwxyz]{1,6}$/);
-    const digits = fc.stringMatching(/^\d{1,3}$/);
-    const space = fc.constantFrom('', ' ');
-    const nicknames = fc.record({ letters, digits, space, isAtEnd: fc.boolean() }).map((parts) => ({
-      letters: parts.letters,
-      nickname: parts.isAtEnd ? `${parts.letters}${parts.space}${parts.digits}` : `${parts.digits}${parts.space}${parts.letters}`,
-    }));
-
-    function chatWithNickname(nickname: string) {
-      return chatWith([{ number: 7, name: 'Quitéria Teste', nicknames: [nickname] }], [7]);
-    }
-
-    it('is not found without its digits', async () => {
-      await fc.assert(fc.property(nicknames, ({ letters: withoutDigits, nickname }) => {
-        const message = `oi ${withoutDigits} vem`;
-        expect(chatWithNickname(nickname).clean(message)).toEqual(result(message));
-      }));
-    });
-
-    it('is replaced together with its digits', async () => {
-      await fc.assert(fc.property(nicknames, ({ nickname }) => {
-        expect(chatWithNickname(nickname).clean(`oi ${nickname} vem`)).toEqual(result('oi Aluno7 vem'));
-      }));
-    });
   });
 });
 
@@ -760,6 +689,16 @@ describe('a message that cannot be cleaned', () => {
     expect(chat('Ana').clean(original as unknown as string)).toStrictEqual(STOPPED);
   });
 
+  // The caller forgot the list. Then an error would stop the caller, and could end in a log.
+  it.each([
+    ['undefined', undefined],
+    ['null', null],
+    ['a number', 42],
+  ])('gives the same reason if the list of the students of the chat is %s', (_what, here) => {
+    const { clean } = createCleaning(LEO, [ANA], BOT);
+    expect(clean('a Ana não vai', here as unknown as number[])).toStrictEqual(STOPPED);
+  });
+
   it('is not one with 10,000 characters', () => {
     const rest = ''.padEnd(9_995, ' oi');
     const longest = `a Ana${rest}`;
@@ -779,45 +718,327 @@ describe('a message that cannot be cleaned', () => {
 
 // S32: a name must not get into a log. Each list has only one mistake, so there is only one right error.
 describe('a mistake in the list of people', () => {
-  /** The text of the error that createCleaning throws. */
-  function errorOf(trainer: Trainer, students: readonly Student[]): string {
-    try {
-      createCleaning(trainer, students, BOT);
-    } catch (error) {
-      if (error instanceof Error) return error.message;
-      throw error;
-    }
-    throw new Error('createCleaning accepted the list');
-  }
-
-  function withNickname(nickname: string): Student {
-    return { ...BRUNO, nicknames: [nickname] };
-  }
-
-  const mistakes: { what: string; trainer?: Trainer; students: Student[]; error: string }[] = [
-    { what: 'an empty name of the trainer', trainer: { ...LEO, name: '' }, students: [ANA, BRUNO], error: 'the trainer has no name' },
-    { what: 'an empty name of a student', students: [ANA, { ...BRUNO, name: '' }], error: 'student 8 has no name' },
-    { what: 'a name without a letter', students: [ANA, { ...BRUNO, name: '12' }], error: 'student 8 has no name' },
-    { what: 'a nickname @7 of the trainer', trainer: { ...LEO, nicknames: ['@7'] }, students: [ANA, BRUNO], error: 'the trainer has a nickname without a letter' },
-    { what: 'a nickname @7 of a student', students: [ANA, withNickname('@7')], error: 'student 8 has a nickname without a letter' },
-    ...['Aluno', 'Aluna', 'Aluno7', 'treinador', 'BOT', '@Treinador'].map((nickname) => (
-      { what: `the nickname ${nickname}`, students: [ANA, withNickname(nickname)], error: 'student 8 has a nickname that is not allowed' }
-    )),
+  const mistakes: { what: string; students: Student[]; error: string }[] = [
     { what: 'a number that is there twice', students: [ANA, BRUNO, { number: 7, name: 'Carla Reis', nicknames: [] }], error: 'two students have the number 7' },
     ...[0, -1, 1.5].map((number) => (
       { what: `the number ${String(number)}`, students: [ANA, { ...BRUNO, number }], error: `a student has the number ${String(number)}, which is not a whole number above zero` }
     )),
   ];
 
-  it.each(mistakes)('stops the bot at the start, with the number and without a name: $what', ({ trainer = LEO, students, error }) => {
-    const found = errorOf(trainer, students);
+  it.each(mistakes)('stops the bot at the start, with the number and without a name: $what', ({ students, error }) => {
+    const found = errorOf(students).message;
     expect(found).toBe(error);
     const names = ['Léo', 'Martins', 'Ana', 'Souza', 'Dias', 'Aninha', 'ana_souza', 'Bruno', 'Lima', 'Carla', 'Reis'];
     expect(names.filter((name) => found.includes(name))).toEqual([]);
   });
+});
 
-  it('is not the nickname Treinador for the trainer', () => {
-    const { clean } = createCleaning({ ...LEO, nicknames: ['Treinador'] }, [ANA], BOT);
-    expect(clean('Treinador, a Ana não vai', [7])).toEqual(result('treinador, a Aluno7 não vai'));
+// The rules R1 to R6 of the design. S32, S46, S47 and S49: only what the search can find is accepted, nothing is
+// corrected, and the error says where the text stands, but never what it is.
+describe('what may be registered', () => {
+  interface Refusal {
+    student: number | null;
+    what: 'name' | 'nickname' | 'username';
+    place: number | null;
+    reason: 'empty' | 'sign' | 'one letter' | 'word' | 'username' | 'bot';
+  }
+  type Reason = Refusal['reason'];
+
+  function withNickname(nickname: string): Student {
+    return { number: 7, name: 'Zuleica Teste', nicknames: [nickname] };
+  }
+
+  function withName(name: string): Student {
+    return { number: 7, name, nicknames: [] };
+  }
+
+  /** Everything that the caller can read in the error. It does not need the class, so every test can say what is wrong. */
+  function refusalOf(students: readonly Student[], trainer?: Trainer) {
+    const { name, message, student, what, place, reason } = errorOf(students, trainer) as Error & Partial<Refusal>;
+    return { name, message, student, what, place, reason };
+  }
+
+  /** What `refusalOf` has to give. */
+  function refused(refusal: Refusal) {
+    const who = refusal.student === null ? 'the trainer' : `student ${String(refusal.student)}`;
+    const where = refusal.place === null ? 'name' : `nicknames[${String(refusal.place)}]`;
+    return { name: 'RefusedError', message: `${who}: ${where} is refused, reason: ${refusal.reason}`, ...refusal };
+  }
+
+  describe('as a nickname', () => {
+    it.each([
+      'Dona Zu', 'Ana-Clara', 'JP', 'RS', 'Dê', 'Bia Dois', 'Cabeça', 'Falto', 'Robot', 'Cancelier', "D'Angelo",
+    ])('is %s', (nickname) => {
+      expect(() => createCleaning(LEO, [withNickname(nickname)], BOT)).not.toThrow();
+    });
+
+    const notAllowed: [string, Reason][] = [
+      ['', 'empty'],
+      ['Bia 2', 'sign'],
+      ['R9', 'sign'],
+      ['J.P.', 'sign'],
+      ['ju_fit', 'sign'],
+      ['Ana 🌸', 'sign'],
+      ['Aninha ', 'sign'],
+      [' Aninha', 'sign'],
+      ['ana_souza', 'sign'],
+      ['Dona   Zu', 'sign'],
+      ["D' Angelo", 'sign'],
+      ['Aluno7', 'sign'],
+      ['R', 'one letter'],
+      ['Ana N', 'one letter'],
+      ['E A', 'one letter'],
+      ['Vera e Rui', 'one letter'],
+      ['Zé Treinador', 'word'],
+      ['Treinadora', 'word'],
+      ["D'Treinador", 'word'],
+      ['Aluna', 'word'],
+      ['BOT', 'word'],
+      ['Sexta-feira', 'word'],
+      ['nao vem', 'word'],
+    ];
+
+    it.each(notAllowed)('is not %j, because of: %s', (nickname, reason) => {
+      expect(refusalOf([withNickname(nickname)])).toEqual(refused({ student: 7, what: 'nickname', place: 0, reason }));
+    });
+
+    it('is not the invisible character U+200B alone, because nothing is left of it', () => {
+      expect(refusalOf([withNickname('\u200b')])).toEqual(refused({ student: 7, what: 'nickname', place: 0, reason: 'empty' }));
+    });
+
+    it.each(wordsOf('Not in a nickname'))('is not a text with a word that can decide if a class is charged: %s', (word) => {
+      for (const nickname of [capital(word), `Zuca ${word}`, `${word.toUpperCase()} Zuca`]) {
+        expect(refusalOf([withNickname(nickname)])).toEqual(refused({ student: 7, what: 'nickname', place: 0, reason: 'word' }));
+      }
+    });
+  });
+
+  describe('as a name', () => {
+    it.each([
+      'Ana Coutinho e Silva', 'ANA COUTINHO E SILVA', 'Seu Jorge Lima', 'Maria D\u2019Ávila', 'Domingo Sexta',
+    ])('is %s', (name) => {
+      expect(() => createCleaning(LEO, [withName(name)], BOT)).not.toThrow();
+    });
+
+    const notAllowed: [string, Reason][] = [
+      ['', 'empty'],
+      ['Ana P. Souza', 'sign'],
+      ['12', 'sign'],
+      ['@ana_souza', 'sign'],
+      ['Ana Souza ', 'sign'],
+      ['Ana P Souza', 'one letter'],
+      ['e Ana', 'one letter'],
+      ['Ana e', 'one letter'],
+      ['Aluna Teste', 'word'],
+      ['Zé Treinador', 'word'],
+      ['Treinadora Ana', 'word'],
+    ];
+
+    it.each(notAllowed)('is not %j, because of: %s', (name, reason) => {
+      expect(refusalOf([withName(name)])).toEqual(refused({ student: 7, what: 'name', place: null, reason }));
+    });
+  });
+
+  describe('as a username', () => {
+    it.each(['@ana_souza', '@Ana_Souza', '@aluno_2024'])('is %s', (username) => {
+      expect(() => createCleaning(LEO, [withNickname(username)], BOT)).not.toThrow();
+    });
+
+    const notAllowed: [string, Reason][] = [
+      ['@ana_souza ', 'username'],
+      ['@@ana_souza', 'username'],
+      ['@7fit', 'username'],
+      ['@_zu', 'username'],
+      ['@ana.souza', 'username'],
+      ['@', 'username'],
+      ['@João', 'username'],
+      ['@treino_bot', 'bot'],
+      ['@Treino_Bot', 'bot'],
+    ];
+
+    it.each(notAllowed)('is not %j, because of: %s', (username, reason) => {
+      expect(refusalOf([withNickname(username)])).toEqual(refused({ student: 7, what: 'username', place: 0, reason }));
+    });
+  });
+
+  describe('for the trainer', () => {
+    const names: [string, Reason][] = [
+      ['', 'empty'],
+      ['Léo Bot', 'word'],
+      ['Aluna Teste', 'word'],
+      ['Zé Treinador', 'word'],
+      ['Treinadora Ana', 'word'],
+    ];
+
+    it.each(names)('is not the name %j, because of: %s', (name, reason) => {
+      expect(refusalOf([ANA], { ...LEO, name })).toEqual(refused({ student: null, what: 'name', place: null, reason }));
+    });
+
+    const nicknames: [string, Refusal['what'], Reason][] = [
+      ['Hoje', 'nickname', 'word'],
+      ['Treinador', 'nickname', 'word'],
+      ['@7', 'username', 'username'],
+    ];
+
+    it.each(nicknames)('is not %j as a %s, because of: %s', (nickname, what, reason) => {
+      expect(refusalOf([ANA], { ...LEO, nicknames: [nickname] })).toEqual(refused({ student: null, what, place: 0, reason }));
+    });
+  });
+
+  // The other tests put this text together from its parts. These are the examples of the design, word for word.
+  it.each([
+    ['student 7: nicknames[1] is refused, reason: sign', LEO, ['Aninha', 'Bia 2']],
+    ['student 7: nicknames[2] is refused, reason: username', LEO, ['Aninha', 'Bia', '@7fit']],
+    ['the trainer: name is refused, reason: empty', { ...LEO, name: '' }, ['Aninha']],
+  ])('has an error with the text: %s', (message, trainer, nicknames) => {
+    expect(errorOf([{ ...ANA, nicknames }], trainer).message).toBe(message);
+  });
+
+  // Every text of this list is a mistake. The tests repair one after the other.
+  describe('is checked in the order of the list', () => {
+    const MISTAKES: { bad: string; good: string; refusal: Refusal }[] = [
+      { bad: '', good: 'Léo Martins', refusal: { student: null, what: 'name', place: null, reason: 'empty' } },
+      { bad: 'Treinador', good: 'Leozinho', refusal: { student: null, what: 'nickname', place: 0, reason: 'word' } },
+      { bad: '@7', good: '@leo_exemplo', refusal: { student: null, what: 'username', place: 1, reason: 'username' } },
+      { bad: 'Ana P. Souza', good: 'Ana Souza', refusal: { student: 9, what: 'name', place: null, reason: 'sign' } },
+      { bad: 'R', good: 'Aninha', refusal: { student: 9, what: 'nickname', place: 0, reason: 'one letter' } },
+      { bad: '@ana_souza ', good: '@ana_souza', refusal: { student: 9, what: 'username', place: 1, reason: 'username' } },
+      { bad: 'Aluna Teste', good: 'Zuleica Teste', refusal: { student: 7, what: 'name', place: null, reason: 'word' } },
+      // Here the username comes first, because it stands first.
+      { bad: '@treino_bot', good: '@zu_fit', refusal: { student: 7, what: 'username', place: 0, reason: 'bot' } },
+      { bad: 'Bia 2', good: 'Bia', refusal: { student: 7, what: 'nickname', place: 1, reason: 'sign' } },
+    ];
+
+    /** Three people with a name and two nicknames each. Student 9 stands before student 7. */
+    function listAfter(repairs: number): { trainer: Trainer; students: Student[] } {
+      const texts = MISTAKES.map(({ bad, good }, index) => (index < repairs ? good : bad));
+      const [trainer, first, second] = [0, 3, 6].map((start) => {
+        const [name = '', ...nicknames] = texts.slice(start, start + 3);
+        return { name, nicknames };
+      });
+      if (trainer === undefined || first === undefined || second === undefined) throw new Error('this list has three people');
+      return { trainer, students: [{ number: 9, ...first }, { number: 7, ...second }] };
+    }
+
+    it.each(MISTAKES.map((mistake, repairs) => ({ ...mistake, repairs })))('finds the $refusal.what "$bad" (repaired before it: $repairs)', ({ refusal, repairs }) => {
+      const { trainer, students } = listAfter(repairs);
+      expect(refusalOf(students, trainer)).toEqual(refused(refusal));
+    });
+
+    it('finds nothing after the last repair', () => {
+      const { trainer, students } = listAfter(MISTAKES.length);
+      expect(() => createCleaning(trainer, students, BOT)).not.toThrow();
+    });
+
+    it('finds the username of the bot first, then the numbers of the students, and then a refused text', () => {
+      const trainer: Trainer = { name: '', nicknames: [] };
+      const student: Student = { number: 0, name: '', nicknames: [] };
+      expect(() => createCleaning(trainer, [student], '@treino_bot')).toThrow(new Error('the username of the bot is not allowed'));
+      expect(() => createCleaning(trainer, [student], BOT)).toThrow(new Error('a student has the number 0, which is not a whole number above zero'));
+      expect(() => createCleaning(trainer, [ANA, { ...student, number: 7 }], BOT)).toThrow(new Error('two students have the number 7'));
+      expect(refusalOf([{ ...student, number: 7 }], trainer)).toEqual(refused({ student: null, what: 'name', place: null, reason: 'empty' }));
+    });
+  });
+
+  // S32: an error can end in a log.
+  it('has an error of its own class, and nothing of the names is in what is printed for it', () => {
+    const students: Student[] = [
+      { number: 7, name: 'Zuleica Teste', nicknames: ['Zuca', '@zu_fit', 'Segredo 2'] },
+      { number: 8, name: 'Quitéria Prova', nicknames: ['Quiti', '@quiti_exemplo'] },
+    ];
+    const error = errorOf(students);
+    expect(error).toBeInstanceOf(Error);
+    expect(error).toBeInstanceOf(RefusedError);
+
+    const printed = inspect(error, { showHidden: true, depth: null });
+    expect(printed).toContain('student 7: nicknames[2] is refused, reason: sign');
+    const secrets = ['Segredo', 'Léo', 'Martins', 'Zuleica', 'Teste', 'Zuca', 'zu_fit', 'Quitéria', 'Prova', 'Quiti', 'quiti_exemplo'];
+    expect(secrets.filter((secret) => printed.includes(secret))).toEqual([]);
+  });
+
+  // S49: with the number and the place, the bot can leave the nickname out and start.
+  it('is accepted after the refused nickname is taken out, and the other nicknames are still found', () => {
+    const students: Student[] = [BRUNO, { ...ANA, nicknames: ['Aninha', 'Bia 2', '@ana_souza'] }];
+    const { student, place } = refusalOf(students);
+    const rest = students.map((one) => (
+      one.number === student ? { ...one, nicknames: one.nicknames.filter((_nickname, index) => index !== place) } : one
+    ));
+    const { clean } = chatWith(rest, [7]);
+    expect(clean('a Aninha não vai')).toEqual(result('a Aluno7 não vai'));
+    expect(clean('oi @ana_souza')).toEqual(result('oi Aluno7'));
+  });
+
+  it('can be the same nickname and the same username for two people, and then both are possible', () => {
+    const { clean } = chatWith([
+      { number: 7, name: 'Zuleica Teste', nicknames: ['Bia', '@zu_fit'] },
+      { number: 9, name: 'Quitéria Prova', nicknames: ['Bia', '@zu_fit'] },
+    ], [7, 9]);
+    const both = ['Aluno7', 'Aluno9'];
+    expect(clean('a Bia 2 e @zu_fit')).toEqual(result('a [removido] 2 e [removido]', both, both));
+  });
+
+  describe('with random texts', () => {
+    // No list and no name in these tests has a word with only these letters.
+    const letter = fc.constantFrom('w', 'x', 'y', 'z', 'ý', 'ź');
+    const apostrophe = fc.oneof(fc.constant(''), fc.constantFrom("'", '\u2019', '\u2018', '\u00b4', '`'));
+    const word = fc.tuple(letter, apostrophe, fc.string({ unit: letter, minLength: 1, maxLength: 5 })).map((parts) => parts.join(''));
+    /** What stands before a word, if it is not the first one. */
+    const gap = fc.constantFrom(' ', '  ', '-', '--', ' -', '- ');
+    const words = fc.array(fc.record({ gap, word }), { minLength: 1, maxLength: 3 });
+    const texts = words.map(textOf);
+
+    function textOf(parts: readonly { gap: string; word: string }[]): string {
+      return parts.map((part, index) => (index === 0 ? part.word : `${part.gap}${part.word}`)).join('');
+    }
+
+    const kinds = [
+      { what: 'nickname', place: 0, register: withNickname },
+      { what: 'name', place: null, register: withName },
+    ] as const;
+
+    it.each(kinds)('is accepted as a $what, and found in a message in capital letters and without its apostrophes too', async ({ register }) => {
+      await fc.assert(fc.property(texts, (text) => {
+        const { clean } = chatWith([register(text)], [7]);
+        for (const written of [text, text.toUpperCase(), text.replace(/['\u2019\u2018\u00b4`]/g, '')]) {
+          expect(clean(`oi ${written} vem`)).toEqual(result('oi Aluno7 vem'));
+        }
+      }));
+    });
+
+    it.each(kinds)('is refused as a $what with a digit, another sign or an emoji anywhere in it', async ({ what, place, register }) => {
+      const sign = fc.oneof(
+        fc.nat(9).map(String),
+        fc.constantFrom('.', ',', '_', '/', '(', ')', '+', '&', '#'),
+        fc.constantFrom('🌸', '👍', '❤️', '👍🏽'),
+      );
+      const withSign = fc.tuple(texts, sign).chain(([text, added]) => (
+        fc.nat(text.length).map((at) => `${text.slice(0, at)}${added}${text.slice(at)}`)
+      ));
+      await fc.assert(fc.property(withSign, (text) => {
+        expect(refusalOf([register(text)])).toEqual(refused({ student: 7, what, place, reason: 'sign' }));
+      }));
+    });
+
+    it('is refused as a nickname with a word of one letter before, after or between the others', async () => {
+      const single = fc.record({ gap, word: fc.oneof(letter, fc.constant('e')) });
+      const withSingle = fc.tuple(words, single).chain(([others, added]) => (
+        fc.nat(others.length).map((at) => textOf(others.toSpliced(at, 0, added)))
+      ));
+      await fc.assert(fc.property(withSingle, (text) => {
+        expect(refusalOf([withNickname(text)])).toEqual(refused({ student: 7, what: 'nickname', place: 0, reason: 'one letter' }));
+      }));
+    });
+
+    it('is accepted as a username in the form of Telegram, and found in a message', async () => {
+      const username = fc.oneof(
+        fc.stringMatching(/^[A-Za-z]\w{0,31}$/),
+        // The words that are refused in a nickname make no difference in a username.
+        fc.tuple(fc.constantFrom('aluno', 'Aluna', 'treinador', 'BOT', 'hoje'), fc.stringMatching(/^\w{0,10}$/)).map((parts) => parts.join('')),
+      ).filter((text) => text.toLowerCase() !== BOT);
+      await fc.assert(fc.property(username, (text) => {
+        const { clean } = chatWith([withNickname(`@${text}`)], [7]);
+        expect(clean(`oi @${text} vem`)).toEqual(result('oi Aluno7 vem'));
+      }));
+    });
   });
 });
