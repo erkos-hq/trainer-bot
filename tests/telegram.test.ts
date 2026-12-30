@@ -90,6 +90,13 @@ describe('the name of the bot', () => {
   it('is the @username without the @', async () => {
     expect(await fakeWorld([theBot()]).telegram.getName()).toBe('treino_bot');
   });
+
+  it.each([
+    { what: 'one letter', username: 'a' },
+    { what: '32 letters', username: 'a'.repeat(32) },
+  ])('can have $what', async ({ username }) => {
+    expect(await fakeWorld([accepted({ username })]).telegram.getName()).toBe(username);
+  });
 });
 
 describe('the first number of a fetch', () => {
@@ -202,6 +209,14 @@ describe('an unreadable response', () => {
     { what: 'null as its content', result: null },
     { what: 'a bot without a name', result: { id: 123, is_bot: true } },
     { what: 'a bot with a number as its name', result: { username: 123 } },
+    // The name is shown in the terminal. So only what Telegram allows in a @username gets through (R19).
+    { what: 'a bot with an empty name', result: { username: '' } },
+    { what: 'a bot with a name of 33 letters', result: { username: 'a'.repeat(33) } },
+    { what: 'a bot with a line break at the end of its name', result: { username: 'treino_bot\n' } },
+    { what: 'a bot with a space in its name', result: { username: 'treino bot' } },
+    { what: 'a bot with a hyphen in its name', result: { username: 'treino-bot' } },
+    { what: 'a bot with an @ before its name', result: { username: '@treino_bot' } },
+    { what: 'a bot with an invisible character in its name', result: { username: 'treino\u202E_bot' } },
   ])('to getMe is also ok with $what', async ({ result }) => {
     const { telegram } = fakeWorld([accepted(result)]);
 
@@ -436,5 +451,21 @@ describe('the key in a text of Telegram (R3)', () => {
 
       expect([BotStop, Refused, TryAgain].some((type) => error instanceof type)).toBe(true);
     }));
+  });
+});
+
+describe('a text of Telegram in the terminal (R19)', () => {
+  // Otherwise a text could write a line that looks like one of the bot, or hide one.
+  it.each([
+    { what: 'line breaks and a tab', text: 'a\nb\rc\td', shown: 'a b c d' },
+    { what: 'an escape character', text: 'a\u001B[2Kb', shown: 'a [2Kb' },
+    { what: 'invisible characters and separators', text: 'a\u202Eb\u200Bc\u2028d\u2029e', shown: 'a b c d e' },
+    // Removed instead of replaced, the two parts of the key would come together.
+    { what: 'a character inside the key', text: 'fake\u0000-key', shown: 'fake -key' },
+    { what: 'two characters in a row', text: 'a\r\nb', shown: 'a  b' },
+  ])('has a space for each such character: $what', async ({ text, shown }) => {
+    const { telegram } = fakeWorld([refused(400, text)]);
+
+    expectRefused(await failureOf(telegram.send(7, 'oi')), `400: ${shown}`);
   });
 });
