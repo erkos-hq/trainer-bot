@@ -128,11 +128,11 @@ export function resultOf({ name, message }: Row): Row {
   return { name, message, claude: text(message), saved: save(message) };
 }
 
-/** One text in backticks. In the design, `\n` in it stands for a line break. */
+/** One text in backticks. In the design, `\n` in it stands for a line break, and `\t` for a tab. */
 function textInBackticks(written: string): string {
   const [, text] = /^`([^`]+)`$/.exec(written) ?? [];
   if (text === undefined) throw new Error(`this cell is not one text in backticks: ${written}`);
-  return text.replaceAll(String.raw`\n`, '\n');
+  return text.replaceAll(String.raw`\n`, '\n').replaceAll(String.raw`\t`, '\t');
 }
 
 /**
