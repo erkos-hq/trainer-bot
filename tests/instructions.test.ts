@@ -38,6 +38,11 @@ const PEOPLE_HAVE_CODE_NAMES = `People have code names. The trainer is Treinador
 const TWO_NEW_POINTS = `- A message is about one person of a pair, but only "ele" or "ela" says which one, and no other message shows it. person is null.
 - A class or a payment depends on somebody who is named, but is not in students. It can be a nickname of a student. person is null.`;
 
+const A_NICKNAME_CAN_BE_A_WORD = `A nickname can also be an ordinary word in small letters. Then the sentence shows if a person is meant.
+
+Example: message m1, at 2026-12-22T18:00 (Tuesday), from Treinador: a lê não vem amanhã
+Answer: one event: result not_clear, proof m1, ask Treinador, everything else null. "lê" is usually a verb, but in this sentence it can only be a person who is not in students. "hide" has one entry: the text "lê" with the message m1. In "ela lê o treino depois", "lê" is only the verb.`;
+
 const CODE_NAME_IS_NO_PLACEHOLDER = `A code name is not a placeholder: write it into person and ask as usual.`;
 
 const HEALTH_IS_NEVER_THE_CLASS = `[SAUDE] is never the class itself: "cancelei o [SAUDE] de hoje" cancels no class. A payment for [SAUDE] is not a payment to the trainer.`;
@@ -136,6 +141,7 @@ describe('the instructions for the model', () => {
   it.each([
     { name: 'how people are called', number: 1, text: PEOPLE_HAVE_CODE_NAMES },
     { name: 'the two new cases of not_clear', number: 3, text: TWO_NEW_POINTS },
+    { name: 'that a nickname can be an ordinary word', number: 3, text: A_NICKNAME_CAN_BE_A_WORD },
     { name: 'that a code name is not a placeholder', number: 11, text: CODE_NAME_IS_NO_PLACEHOLDER },
     { name: 'that [SAUDE] is never the class', number: 11, text: HEALTH_IS_NEVER_THE_CLASS },
     { name: 'what [removido] can stand for', number: 11, text: REMOVED_PARTS },

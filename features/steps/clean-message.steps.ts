@@ -10,6 +10,9 @@ const PLACEHOLDER = '[removido]';
 /** The start of the two messages that cannot be cleaned and have a text. */
 const SICK_MESSAGE = 'a Ana Souza Dias está com dengue';
 
+/** The fields of the error for a text that may not be registered. The class is not imported, see the design. */
+type Refusal = Error & { student?: unknown; what?: unknown; place?: unknown; reason?: unknown };
+
 /** One row of the table of chats. */
 interface ChatRow {
   students: number[];
@@ -21,6 +24,8 @@ let bot: string;
 let students: Student[];
 let chats: Map<string, ChatRow>;
 let cleaning: Cleaning | undefined;
+let cleaningBefore: Cleaning | undefined;
+let leftOut: number | undefined;
 let result: Cleaned | undefined;
 let creationError: unknown;
 let answer: Student | 'trainer' | null | undefined;
@@ -36,6 +41,8 @@ Before(() => {
   students = [];
   chats = new Map();
   cleaning = undefined;
+  cleaningBefore = undefined;
+  leftOut = undefined;
   result = undefined;
   creationError = undefined;
   answer = undefined;
@@ -106,6 +113,39 @@ function lettersOf(text: string): string[] {
   return text.split(/[^\p{L}]+/u).filter((word) => word !== '');
 }
 
+function studentWithNumber(number: number): Student {
+  return students.find((registered) => registered.number === number) ?? assert.fail(`no student has the number ${String(number)}`);
+}
+
+/** Puts new objects in place of the old ones, because a cleaning from before has the old ones. */
+function setNicknames(student: Student, nicknames: string[]): void {
+  students = students.map((registered) => (registered === student ? { ...student, nicknames } : registered));
+}
+
+function addNickname(number: number, nickname: string): void {
+  const student = studentWithNumber(number);
+  setNicknames(student, [...student.nicknames, nickname]);
+}
+
+function theError(): Refusal {
+  if (!(creationError instanceof Error)) assert.fail('there is no error, the cleaning was not refused');
+  return creationError;
+}
+
+/** Takes out the nickname that the error points at. Any other error is thrown again. */
+function leaveOutRefused(error: unknown): void {
+  if (!(error instanceof Error) || error.name !== 'RefusedError') throw error;
+  const { student: number, place } = error as Refusal;
+  if (typeof number !== 'number') assert.fail(`the error has no student: ${error.message}`);
+  if (typeof place !== 'number') assert.fail(`the error has no place: ${error.message}`);
+  const student = studentWithNumber(number);
+  if (place < 0 || place >= student.nicknames.length) assert.fail(`there is no nickname at the place ${String(place)}: ${error.message}`);
+  setNicknames(
+    student,
+    student.nicknames.filter((_, index) => index !== place),
+  );
+}
+
 Given('the trainer {string}, the bot {string} and these students are registered:', (name: string, username: string, table: DataTable) => {
   trainer = { name, nicknames: [] };
   bot = username;
@@ -132,6 +172,12 @@ Given('Ana has a class on {string} at {string} in the weekly plan', (classDay: s
 Given('Ana wrote {string} at {string}', (text: string, at: string) => {
   written = text;
   writtenAt = at;
+});
+Given('a cleaning was created with the registered students', () => {
+  cleaningBefore = createCleaning(trainer, students, bot);
+});
+Given('student {int} also has the nickname {string}', (number: number, nickname: string) => {
+  addNickname(number, nickname);
 });
 
 When('{string} is cleaned in the chat {string}', (text: string, chatName: string) => {
@@ -173,6 +219,34 @@ When('a second student gets the number {int}', (number: number) => {
     creationError = error;
   }
 });
+When('student {int} also gets the nickname {string}', (number: number, nickname: string) => {
+  addNickname(number, nickname);
+  try {
+    createCleaning(trainer, students, bot);
+  } catch (error) {
+    creationError = error;
+  }
+});
+When('every refused nickname is left out', () => {
+  // One try more than there are nicknames, so that it cannot go on for ever.
+  const tries = students.reduce((count, student) => count + student.nicknames.length, 1);
+  let count = 0;
+  while (count < tries) {
+    try {
+      cleaning = createCleaning(trainer, students, bot);
+      leftOut = count;
+      return;
+    } catch (error) {
+      leaveOutRefused(error);
+      count += 1;
+    }
+  }
+  assert.fail(`the cleaning was still refused after ${String(tries)} tries`);
+});
+When('{string} is cleaned without the list of the students of the chat', (text: string) => {
+  // TypeScript refuses this. The test is for a caller that gets it wrong while the program runs.
+  result = createCleaning(trainer, students, bot).clean(text, undefined as unknown as number[]);
+});
 When('the message is cleaned, and the chat is made for the reader and read', async () => {
   cleanIn('Ana', written);
   const chat = toReaderChat({
@@ -204,8 +278,7 @@ Then('[removido] number {int} is nobody of this chat, and no other person is hid
   assertOnlyHiddenPerson(number, []);
 });
 Then('the answer is about student {int}', (number: number) => {
-  const student = students.find((registered) => registered.number === number) ?? assert.fail(`no student has the number ${String(number)}`);
-  assert.deepEqual(answer, student);
+  assert.deepEqual(answer, studentWithNumber(number));
 });
 Then('the answer is about the trainer', () => {
   assert.equal(answer, 'trainer');
@@ -247,4 +320,45 @@ Then('the request to Claude has no registered name', () => {
     sent.filter((word) => parts.has(word)),
     [],
   );
+});
+Then('it is refused as a {string} of student {int} at place {int}, because of {string}', (what: string, number: number, place: number, reason: string) => {
+  const error = theError();
+  assert.deepEqual(
+    { name: error.name, what: error.what, student: error.student, place: error.place, reason: error.reason },
+    { name: 'RefusedError', what, student: number, place, reason },
+  );
+});
+Then('the error has nothing of the names and nicknames', () => {
+  const printed = inspect(theError(), { showHidden: true, depth: null }).toLowerCase();
+  const people = [trainer, ...students];
+  const parts = people.flatMap(({ name }) => lettersOf(name.toLowerCase())).filter((part) => part.length > 2);
+  assert.ok(parts.length > 0, 'there is no name to look for');
+  const words = new Set(lettersOf(printed));
+  assert.deepEqual(
+    parts.filter((part) => words.has(part)),
+    [],
+    'the error has a part of a name',
+  );
+  // A nickname and a username count only as a whole: "bot" is a reason, and also a part of "@treino_bot".
+  const nicknames = people.flatMap((person) => person.nicknames).map((nickname) => nickname.trim().toLowerCase());
+  assert.deepEqual(
+    nicknames.filter((nickname) => nickname.length > 2 && printed.includes(nickname)),
+    [],
+    'the error has a nickname or a username',
+  );
+});
+Then('the cleaning from before still turns {string} into {string} in the chat of student {int}', (text: string, expected: string, number: number) => {
+  const before = cleaningBefore ?? assert.fail('no cleaning was created before');
+  const current = before.clean(text, [number]);
+  if (!current.cleaned) assert.fail(`the message was not cleaned: ${current.reason}`);
+  assert.equal(current.text, expected);
+});
+Then('{int} nicknames were left out', (number: number) => {
+  assert.equal(leftOut ?? assert.fail('no refused nickname was looked for'), number);
+});
+Then('{string} is cleaned to {string} for the students {int} and {int}', (text: string, expected: string, first: number, second: number) => {
+  const current = cleaning ?? assert.fail('no cleaning was created');
+  const cleaned = current.clean(text, [first, second]);
+  if (!cleaned.cleaned) assert.fail(`the message was not cleaned: ${cleaned.reason}`);
+  assert.equal(cleaned.text, expected);
 });
