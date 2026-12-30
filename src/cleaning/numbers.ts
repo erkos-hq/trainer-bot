@@ -30,10 +30,12 @@ interface Form {
 
 /** The table under "The table of forms" in design 0026, in the same order. It is changed there first. */
 const FORMS: readonly Form[] = [
-  // Two kinds of cards, and a CNPJ
+  // Cards with 16 and 15 digits, a CNPJ, and a card with 14 digits
   { length: 16, gapsAfter: [4, 8, 12] },
   { length: 15, gapsAfter: [4, 10] },
   { length: 14, gapsAfter: [2, 5, 8, 12] },
+  // Only with both gaps, or an amount before a phone number would be hidden with it
+  { length: 14, gapsAfter: [4, 10], condition: ({ gapsAfter }) => gapsAfter.length === 2 },
   // A mobile phone and a phone, first with 55 and then with a zero
   { length: 13, gapsAfter: [2, 4, 5, 9], start: /^55\d{2}9/ },
   { length: 13, gapsAfter: [2, 4, 7, 10], start: /^55\d{2}9/ },
@@ -56,7 +58,7 @@ const FORMS: readonly Form[] = [
 ];
 
 /** The characters that can stand between two groups of a number. */
-const GAP_CHARACTERS = ' \n._-/()';
+const GAP_CHARACTERS = ' \t\n._-/()';
 const LONGEST_GAP = 4;
 /** No number has more groups: a number of another country can have 15 single digits. */
 const MOST_GROUPS = 15;

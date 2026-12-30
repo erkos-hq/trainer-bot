@@ -60,7 +60,7 @@ export function makeUniform(text: string): string {
     .replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, (character) => (OTHER_LINE_BREAKS.includes(character) ? '\n' : character))
     .replace(/[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, (character) => (NOT_REMOVED.includes(character) ? character : ''))
     .replace(LOOSE_JOINER, '')
-    .replace(/\p{Zs}/gu, ' ')
+    .replace(/[\p{Zs}\u2800]/gu, ' ')
     .replace(/[\p{Pd}\u2212]/gu, '-')
     .normalize('NFC')
     .replace(LOOSE_MARK, '');

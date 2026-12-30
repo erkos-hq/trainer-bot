@@ -39,7 +39,7 @@ const ONLY_WITH_A_BODY_PART = toSet(`
   quebrada, estourei, estourou, pedra, pedras, problema
 `);
 
-const BODY_PARTS = toSet(`
+export const BODY_PARTS = toSet(`
   cabeça, olho, olhos, ouvido, ouvidos, nariz, boca, dente, dentes, garganta, pescoço, nuca, ombro, ombros, braço,
   braços, cotovelo, cotovelos, punho, punhos, pulso, pulsos, mão, mãos, dedo, dedos, peito, costas, coluna, lombar,
   cervical, barriga, estômago, abdômen, quadril, virilha, glúteo, glúteos, perna, pernas, coxa, coxas, joelho, joelhos,
