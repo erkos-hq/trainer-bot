@@ -81,7 +81,10 @@ When in doubt, not_clear is better than a guess. Answer not_clear in the cases o
 - A student says something about notice that no message shows, for example that they had told the bot the day before.
 - The trainer asks the bot in private to add, correct or remove a class. If the trainer says what happened, for example that somebody had cancelled, it is that result.
 - A message is about one person of a pair, but only "ele" or "ela" says which one, and no other message shows it. person is null.
-- A class or a payment depends on somebody who is named, but is not in students. It can be a nickname of a student. person is null.
+- A class or a payment depends on somebody who is named, but is not in students. It can be a nickname of a student. person is null. A nickname can also be an ordinary word in small letters. Then the sentence shows if a person is meant.
+
+Example: message m1, at 2026-12-22T18:00 (Tuesday), from Treinador: a lê não vem amanhã
+Answer: one event: result not_clear, proof m1, ask Treinador, everything else null. "lê" is usually a verb, but in this sentence it can only be a person who is not in students. "hide" has one entry: the text "lê" with the message m1. In "ela lê o treino depois", "lê" is only the verb.
 
 Fill in person, classAt and ask if you know them. If you do not know one, it is null. ask is the student if it is before the class and about their own coming. In all other cases it is the trainer.
 
