@@ -75,7 +75,8 @@ export function createTelegram({ botKey, fetch, clock }: TelegramOptions): Teleg
   return {
     getName: async () => {
       const bot = await call('getMe', {});
-      if (!isObject(bot) || typeof bot.username !== 'string') throw new TryAgain(UNREADABLE);
+      // The name is shown in the terminal, so only the letters, digits and _ of a real name pass.
+      if (!isObject(bot) || typeof bot.username !== 'string' || !/^\w{1,32}$/.test(bot.username)) throw new TryAgain(UNREADABLE);
       return bot.username;
     },
     getUpdates: async (first) => {
@@ -107,7 +108,7 @@ function refusalOf(method: string, status: number, { description, parameters }: 
   const text = withoutKey(description, botKey);
   if (status === 401 || status === 404) return new BotStop(KEY_REFUSED);
   if (status === 409) return new BotStop(text.toLowerCase().includes('webhook') ? WEBHOOK : ANOTHER_COPY);
-  if (method === 'sendMessage' && status < 500 && status !== 429) return new Refused(`${String(status)}: ${text}`);
+  if (method === 'sendMessage' && status < 500 && status !== 429) return new Refused(`${String(status)}: ${forTerminal(text)}`);
   const seconds = isObject(parameters) ? parameters.retry_after : null;
   return new TryAgain(`status ${String(status)}`, typeof seconds === 'number' ? seconds : null);
 }
@@ -116,6 +117,11 @@ function refusalOf(method: string, status: number, { description, parameters }: 
 function withoutKey(description: unknown, botKey: string): string {
   if (typeof description !== 'string') return 'no details';
   return description.replaceAll(botKey.slice(botKey.indexOf(':') + 1), '[key]');
+}
+
+/** So that a text cannot forge or hide a line in the terminal. Replaced and not removed, or two parts of the key could come together. */
+function forTerminal(text: string): string {
+  return text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ');
 }
 
 /** Without its number, an update could never be confirmed. So the whole list counts as unreadable. */
