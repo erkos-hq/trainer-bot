@@ -66,6 +66,17 @@ Feature: Hide private data before a message goes to Claude
       | Ana            | a Ana Dias 22 e 24 não vem                | a Aluno7 22 e 24 não vem                    | a Ana 22 e 24 não vem                     |
       | Ana            | @treino_bot hoje não vou                  | bot hoje não vou                            | bot hoje não vou                          |
 
+  # CUJ 1
+  Scenario: A name that was registered in capital letters is found in its normal spelling
+    Given only these students are registered:
+      | number | name        | nicknames |
+      | 16     | MARCO PIRES |           |
+    And these chats exist:
+      | chat  | students | not registered |
+      | Marco | 16       |                |
+    When "o Marco não vem hoje" is cleaned in the chat "Marco"
+    Then Claude gets "o Aluno16 não vem hoje"
+
   # CUJ 2
   Scenario: A name that fits two people is not guessed
     When "a Ana faltou, liga pra ela (11) 98765-4321" is cleaned in the chat "Private"
@@ -91,6 +102,22 @@ Feature: Hide private data before a message goes to Claude
   Scenario: The bot learns that somebody from another group is mentioned
     When "o Bruno cancelou, então começo no horário" is cleaned in the chat "Ana"
     Then [removido] number 1 is nobody of this chat, and no other person is hidden
+
+  # CUJ 3. Falto also means "I am not coming". Bruninho looks like Bruno.
+  Scenario Outline: A nickname from another group is hidden only if it is clearly a name: <message>
+    Given student 8 also has the nickname "Falto"
+    And student 8 also has the nickname "Bruninho"
+    When "<message>" is cleaned in the chat "Ana"
+    Then Claude gets "<claude>"
+    And the bot saves "<claude>"
+
+    Examples:
+      | message             | claude                |
+      | hoje falto          | hoje falto            |
+      | Falto hoje          | Falto hoje            |
+      | o Falto cancelou    | o [removido] cancelou |
+      | o bruninho cancelou | o [removido] cancelou |
+      | Bruninho cancelou   | [removido] cancelou   |
 
   # CUJ 4
   Scenario Outline: A health detail is hidden, and the rest stays: <message>
@@ -121,6 +148,17 @@ Feature: Hide private data before a message goes to Claude
       | Ana   | exame de sangue hoje cedo           | [SAUDE] hoje cedo               | [removido] hoje cedo             |
       | Ana   | a médica e o treino de perna        | a [SAUDE] e o treino de perna   | a [removido] e o treino de perna |
       | Dores | a Dores tá doente e não vai         | a Aluno18 e não vai             | a Dores e não vai                |
+
+  # CUJ 4
+  Scenario Outline: A body part is the person with this nickname only with a capital letter: <message>
+    Given student 7 also has the nickname "Cabeça"
+    When "<message>" is cleaned in the chat "Ana"
+    Then Claude gets "<claude>"
+
+    Examples:
+      | message                       | claude                  |
+      | tô com dor de cabeça, não vou | tô com [SAUDE], não vou |
+      | o Cabeça tá com dor, não vem  | o Aluno7, não vem       |
 
   # CUJ 5
   Scenario Outline: A fixed format or another long number is hidden: <message>
@@ -179,6 +217,7 @@ Feature: Hide private data before a message goes to Claude
       | Ana  | moro aqui https://www.google.com/maps/place/Rua+das+Flores,+77+-+Centro                                                                                          | moro aqui [removido]                    | moro aqui [removido]                    |
       | Ana  | meu site é www.fit-mariasilva.academy                                                                                                                            | meu site é [removido]                   | meu site é [removido]                   |
       | Ana  | nota no cnpj12.ABC.345/01DE-35                                                                                                                                   | nota no cnpj[removido]                  | nota no cnpj[removido]                  |
+      | Ana  | cartão 3056 930902 5904                                                                                                                                          | cartão [removido]                       | cartão [removido]                       |
 
   # CUJ 6
   Scenario Outline: An ordinary message stays as it is: <message>
@@ -242,9 +281,10 @@ Feature: Hide private data before a message goes to Claude
     And the bot saves "<saved>"
 
     Examples:
-      | chat | message                   | claude                         | saved                          |
-      | Ana  | o Aluno2 faltou           | o [removido] faltou            | o [removido] faltou            |
-      | Ana  | tô com [SAUDE] e [numero] | tô com [removido] e [removido] | tô com [removido] e [removido] |
+      | chat | message                      | claude                         | saved                          |
+      | Ana  | o Aluno2 faltou              | o [removido] faltou            | o [removido] faltou            |
+      | Ana  | tô com [SAUDE] e [numero]    | tô com [removido] e [removido] | tô com [removido] e [removido] |
+      | Ana  | oi d'Treinador, hoje não vou | oi d'treinador, hoje não vou   | oi d'treinador, hoje não vou   |
 
   # CUJ 8
   Scenario Outline: A code name in the answer leads to one person: <code name>
@@ -281,6 +321,11 @@ Feature: Hide private data before a message goes to Claude
     Then the message is not cleaned, because "a student of the chat is not registered"
 
   # CUJ 9
+  Scenario: A message is not cleaned if nobody says who is in the chat
+    When "a Ana não vai" is cleaned without the list of the students of the chat
+    Then the message is not cleaned, because "the cleaning stopped with an error"
+
+  # CUJ 9
   Scenario: A mistake in the list of people stops the bot at the start
     When a second student gets the number 7
     Then the cleaning is not created, because "two students have the number 7"
@@ -304,6 +349,14 @@ Feature: Hide private data before a message goes to Claude
       | Vi a mensagem, hoje não vou | [removido] a mensagem, hoje não vou | Aluno16  |
       | tá bom! Marco sexta às 19h  | tá bom! [removido] sexta às 19h     | Aluno16  |
       | 👍 Dê não vai                | 👍 [removido] não vai                | Aluno15  |
+      | bom dia :) Vi a mensagem    | bom dia :) [removido] a mensagem    | Aluno16  |
+
+  # CUJ 11. RS also stands for reais.
+  Scenario: A nickname that is a short form next to a number leads to a question
+    Given student 16 also has the nickname "RS"
+    When "paguei RS 500" is cleaned in the chat "Rosa and Marco"
+    Then Claude gets "paguei [removido] 500"
+    And [removido] number 1 can be "Aluno16", and no other person is hidden
 
   # CUJ 12
   Scenario Outline: The word directly after a link, an email or a username stays, so a cancellation is not lost: <message>
@@ -333,6 +386,84 @@ Feature: Hide private data before a message goes to Claude
     And the bot saves "a [removido] não vem hoje"
     And [removido] number 1 can be "Treinador, Aluno9", and no other person is hidden
 
+  # CUJ 14
+  Scenario Outline: A text that may not be registered is refused, and the error does not have it: <text>
+    Given a cleaning was created with the registered students
+    When student 7 also gets the nickname <text>
+    Then it is refused as a "<what>" of student 7 at place 2, because of "<reason>"
+    And the error has nothing of the names and nicknames
+    And the cleaning from before still turns "a Ana não vai" into "a Aluno7 não vai" in the chat of student 7
+
+    Examples:
+      | text            | what     | reason     |
+      | "Bia 2"         | nickname | sign       |
+      | "J.P."          | nickname | sign       |
+      | "Dona Zu "      | nickname | sign       |
+      | "R"             | nickname | one letter |
+      | "Ana N"         | nickname | one letter |
+      | "Sexta-feira"   | nickname | word       |
+      | "Zé Treinador"  | nickname | word       |
+      | "@ana_souza "   | username | username   |
+      | "@treino_bot"   | username | bot        |
+
+  # CUJ 14
+  Scenario: One refused nickname does not stop the other chats
+    Given student 7 also has the nickname "Hoje"
+    And student 8 also has the nickname "Bia 2"
+    When every refused nickname is left out
+    Then 2 nicknames were left out
+    And "o Bruno não vem, a Aninha vem" is cleaned to "o Aluno8 não vem, a Aluno7 vem" for the students 7 and 8
+
+  # CUJ 15
+  Scenario Outline: Two students share a nickname: <chat>
+    Given only these students are registered:
+      | number | name          | nicknames |
+      | 22     | Beatriz Souza | Bia       |
+      | 23     | Beatriz Costa | Bia       |
+    And these chats exist:
+      | chat    | students | not registered |
+      | Private | 22, 23   |                |
+      | Beatriz | 23       |                |
+    When "a Bia não vem" is cleaned in the chat "<chat>"
+    Then Claude gets "<claude>"
+    And the bot saves "<saved>"
+
+    Examples:
+      | chat    | claude               | saved                   |
+      | Private | a [removido] não vem | a [removido] não vem    |
+      | Beatriz | a Aluno23 não vem    | a Beatriz Costa não vem |
+
+  # CUJ 15
+  Scenario: The bot learns which two students share a nickname
+    Given only these students are registered:
+      | number | name          | nicknames |
+      | 22     | Beatriz Souza | Bia       |
+      | 23     | Beatriz Costa | Bia       |
+    And these chats exist:
+      | chat    | students | not registered |
+      | Private | 22, 23   |                |
+    When "a Bia 2 não vem" is cleaned in the chat "Private"
+    Then Claude gets "a [removido] 2 não vem"
+    And [removido] number 1 can be "Aluno22, Aluno23", and no other person is hidden
+
+  # CUJ 16
+  Scenario Outline: A username that looks like a code name stops no chat: <message>
+    Given only these students are registered:
+      | number | name           | nicknames   |
+      | 7      | Ana Souza Dias | @aluno_2024 |
+      | 8      | Bruno Lima     |             |
+    And these chats exist:
+      | chat  | students | not registered |
+      | Ana   | 7        |                |
+      | Bruno | 8        |                |
+    When "<message>" is cleaned in the chat "<chat>"
+    Then Claude gets "<claude>"
+
+    Examples:
+      | chat  | message                     | claude                  |
+      | Ana   | a @aluno_2024 não vem hoje  | a Aluno7 não vem hoje   |
+      | Bruno | o Bruno não vem hoje        | o Aluno8 não vem hoje   |
+
   # The mistakes and gaps that the owner accepted. If one of them changes, somebody has to decide it.
   # CUJ 6
   Scenario Outline: Known mistake, too much is hidden: <message>
@@ -341,22 +472,23 @@ Feature: Hide private data before a message goes to Claude
     And the bot saves "<saved>"
 
     Examples:
-      | chat           | message                          | claude                        | saved                         |
-      | Rosa and Marco | esqueci a garrafa rosa aí        | esqueci a garrafa Aluno15 aí  | esqueci a garrafa Rosa aí     |
-      | Ana            | supino 100 120 150 20            | supino [removido]             | supino [removido]             |
-      | Ana            | remada 100/120/140 kg            | remada [NUMERO] kg            | remada [removido] kg          |
-      | Ana            | treino é minha terapia           | treino é minha [SAUDE]        | treino é minha [removido]     |
-      | Private        | viajo pra praia da Vitória       | viajo pra praia da Aluno14    | viajo pra praia da Vitória    |
-      | Ana            | vence dia 11 4111 1111 1111 1111 | vence dia [removido]          | vence dia [removido]          |
-      | Ana            | supino 100 120 150 18:30         | supino [removido]             | supino [removido]             |
-      | Ana            | paguei dia 9 1640 1480,50        | paguei dia [removido]         | paguei dia [removido]         |
-      | Ana            | supino 1.100 120 150 20          | supino 1.100 [removido]       | supino 1.100 [removido]       |
-      | Ana            | dia 22/12 2640 2480              | dia 22/12 [removido]          | dia 22/12 [removido]          |
-      | Ana            | instagram.com/exemplo/18h        | [removido]                    | [removido]                    |
-      | Ana            | instagram.com/exemplo,18h        | [removido]                    | [removido]                    |
-      | Ana            | aula dia 22/9 1830-1930          | aula dia [removido]           | aula dia [removido]           |
-      | Ana            | aula dia 22/12 2030-2130         | aula dia 22/12 [removido]     | aula dia 22/12 [removido]     |
-      | Ana            | dias 22/12 2612 2912 não vou     | dias 22/12 [removido] não vou | dias 22/12 [removido] não vou |
+      | chat           | message                             | claude                        | saved                         |
+      | Rosa and Marco | esqueci a garrafa rosa aí           | esqueci a garrafa Aluno15 aí  | esqueci a garrafa Rosa aí     |
+      | Ana            | supino 100 120 150 20               | supino [removido]             | supino [removido]             |
+      | Ana            | remada 100/120/140 kg               | remada [NUMERO] kg            | remada [removido] kg          |
+      | Ana            | treino é minha terapia              | treino é minha [SAUDE]        | treino é minha [removido]     |
+      | Private        | viajo pra praia da Vitória          | viajo pra praia da Aluno14    | viajo pra praia da Vitória    |
+      | Ana            | vence dia 11 4111 1111 1111 1111    | vence dia [removido]          | vence dia [removido]          |
+      | Ana            | supino 100 120 150 18:30            | supino [removido]             | supino [removido]             |
+      | Ana            | paguei dia 9 1640 1480,50           | paguei dia [removido]         | paguei dia [removido]         |
+      | Ana            | supino 1.100 120 150 20             | supino 1.100 [removido]       | supino 1.100 [removido]       |
+      | Ana            | dia 22/12 2640 2480                 | dia 22/12 [removido]          | dia 22/12 [removido]          |
+      | Ana            | instagram.com/exemplo/18h           | [removido]                    | [removido]                    |
+      | Ana            | instagram.com/exemplo,18h           | [removido]                    | [removido]                    |
+      | Ana            | aula dia 22/9 1830-1930             | aula dia [removido]           | aula dia [removido]           |
+      | Ana            | aula dia 22/12 2030-2130            | aula dia 22/12 [removido]     | aula dia 22/12 [removido]     |
+      | Ana            | dias 22/12 2612 2912 não vou        | dias 22/12 [removido] não vou | dias 22/12 [removido] não vou |
+      | Ana            | liga 11 98765-4321,22/12 98765-4321 | liga [removido],22/[removido] | liga [removido],22/[removido] |
 
   # CUJ 1 and CUJ 4
   Scenario Outline: Known gap, this still reaches Claude: <message>
@@ -378,3 +510,5 @@ Feature: Hide private data before a message goes to Claude
       | Ana            | me liga 987 654 321            | me liga 987 654 321              | me liga 987 654 321                 |
       | Ana            | dor no joelho, ombro e costas  | [SAUDE], ombro e costas          | [removido], ombro e costas          |
       | Ana            | cartão 4111 1111 1111 111118h  | cartão 4111 1111 1111 111118h    | cartão 4111 1111 1111 111118h       |
+      | Ana            | o R9 não vem                   | o R9 não vem                     | o R9 não vem                        |
+      | Ana            | o J.P. não vem                 | o J.P. não vem                   | o J.P. não vem                      |
