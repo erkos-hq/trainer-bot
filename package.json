@@ -8,6 +8,7 @@
     "node": ">=26"
   },
   "scripts": {
+    "start": "NODE_DEBUG= node --env-file-if-exists=.env src/start-bot.ts",
     "test": "vitest run && cucumber-js",
     "check": "tsc --noEmit && eslint . && vitest run --coverage && cucumber-js"
   },
