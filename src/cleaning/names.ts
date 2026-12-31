@@ -235,12 +235,15 @@ function canBeOnlyWord(word: Word, text: string): boolean {
   return SHORT_FORMS.has(word.plain) || (isVeryCommon(word) && startsSentence(text, word.start));
 }
 
-/** The order counts: the bot, a registered username, a name, and then a username that nobody has registered. */
-export function findUsernames(people: readonly Person[], words: readonly Word[], text: string, bot: string): Mark[] {
+/**
+ * The order counts: the bot, a registered username, a name, and then a username that nobody has registered. `searches` has
+ * the words for each search for names, in the order of `clean`.
+ */
+export function findUsernames(people: readonly Person[], searches: readonly (readonly Word[])[], text: string, bot: string): Mark[] {
   const foldedBot = fold(bot);
   const registered = new Set([foldedBot, ...people.flatMap(({ usernames }) => usernames)]);
   const withoutUsername = people.filter(({ here, usernames }) => here && usernames.length === 0);
-  const wordStarts = new Map(words.map(({ start }, index) => [start, index]));
+  const indexed = searches.map((words) => ({ words, starts: new Map(words.map(({ start }, index) => [start, index])) }));
 
   return Array.from(text.matchAll(USERNAME), ({ 0: found, index: start }) => {
     const span = { start, end: endOfUsername(text, { start, end: start + found.length }, registered) };
@@ -251,7 +254,7 @@ export function findUsernames(people: readonly Person[], words: readonly Word[],
     const owners = people.filter(({ usernames }) => usernames.includes(username));
     if (owners.length > 0) return markPeople(span, USERNAME_RANK, owners.filter(({ here }) => here));
 
-    return findNameAfterAt(people, words, wordStarts.get(start + 1), span) ?? markPeople(span, USERNAME_RANK, withoutUsername, false);
+    return findNameAfterAt(people, indexed, span) ?? markPeople(span, USERNAME_RANK, withoutUsername, false);
   });
 }
 
@@ -263,13 +266,24 @@ function endOfUsername(text: string, { start, end }: Span, registered: ReadonlyS
 }
 
 /**
- * `first` is the word after the @. The whole username has to be this word: `@Ana Lima` is a name, but not `@ana_costa`.
- * A name of one word counts in any spelling here, also from another group.
+ * The word after the @ has to be the whole username: `@Ana Lima` is a name, but not `@ana_costa`. A name of one word counts
+ * in any spelling here, also from another group. The longest name of all searches wins, as without the @. With the same
+ * number of words, the first search counts.
  */
-function findNameAfterAt(people: readonly Person[], words: readonly Word[], first: number | undefined, { start, end }: Span): Mark | undefined {
-  if (first === undefined || words.at(first)?.end !== end) return undefined;
-  const found = findLongest(people, (person) => namesOf(person, words, first));
-  return found && markPeople({ start, end: found.end }, USERNAME_RANK, found.here);
+function findNameAfterAt(
+  people: readonly Person[],
+  searches: readonly { words: readonly Word[]; starts: ReadonlyMap<number, number> }[],
+  { start, end }: Span,
+): Mark | undefined {
+  const [longest] = searches
+    .map(({ words, starts }) => {
+      const first = starts.get(start + 1);
+      if (first === undefined || words.at(first)?.end !== end) return undefined;
+      return findLongest(people, (person) => namesOf(person, words, first));
+    })
+    .filter((found) => found !== undefined)
+    .toSorted((one, other) => other.count - one.count);
+  return longest && markPeople({ start, end: longest.end }, USERNAME_RANK, longest.here);
 }
 
 /** One person gives the code name. Nobody, several people, or a text that may not be their name give [removido]. */

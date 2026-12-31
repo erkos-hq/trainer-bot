@@ -124,19 +124,21 @@ function checkLength(text: string): void {
 /** What every rule wants to replace. No rule sees the result of another one. */
 function findMarks(text: string, people: readonly Person[], bot: string): Mark[] {
   const words = findWords(text);
+  // For the search for names, which looks at both.
+  const nameWords = findNameWords(text);
   const folded = fold(text);
   return [
     ...hide(findPixCodes(text), PIX_CODE_RANK),
     // Before the usernames, so that a name in a link gives no hidden person.
     ...hide([...findAddresses(text), ...findRandomKeys(text)], ADDRESS_RANK),
-    ...findUsernames(people, words, text, bot),
+    ...findUsernames(people, [nameWords, words], text, bot),
     ...hide([...findCnpjWithLetters(text), ...findKnownNumbers(text), ...findSingleDigits(text)], KNOWN_NUMBER_RANK),
     ...findTyped(folded, TYPED_CODE_NAME).map((mark) => ({ ...mark, possible: [] })),
     ...findTyped(folded, TYPED_PLACEHOLDER),
     ...findOrdinaryTrainer(words),
     // Twice, because the apostrophe is a part of the name in `D'Angelo`, but not in `d'Ana`. If both find a name with the
     // same number of words, the first one counts.
-    ...findNames(people, findNameWords(text), text),
+    ...findNames(people, nameWords, text),
     ...findNames(people, words, text),
     ...findLongNumbers(text),
     ...findHealthDetails(words),
