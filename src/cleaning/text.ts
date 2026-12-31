@@ -15,14 +15,12 @@ export interface Mark extends Span {
 export interface Word extends Span {
   /** As written. */
   raw: string;
-  /** Small letters without accents, but ç stays. */
+  /** Small letters without accents and without apostrophes, but ç stays. */
   folded: string;
   /** The same, and ç is c. */
   plain: string;
   /** Only one or two spaces or dashes, or one apostrophe, stand between this word and the one before. */
   joined: boolean;
-  /** What stands between this word and the one before. For the first word, everything before it. */
-  before: string;
 }
 
 /** A [removido] that stands for a person. */
@@ -46,6 +44,13 @@ const LOOSE_JOINER = /(?<![\p{Extended_Pictographic}\p{Emoji_Modifier}\ufe0f])\u
 
 /** An accent or another mark without a letter of its own. U+FE0F stays in an emoji such as `❤️`. */
 const LOOSE_MARK = /(?!(?<=\p{Extended_Pictographic})\ufe0f)\p{M}/gu;
+
+/** One of the five signs that people type as an apostrophe. It has no flag g, so `test` always starts at the first character. */
+export const APOSTROPHE = /['\u2019\u2018\u00b4\u0060]/;
+/** A whole row of letters with their accents. `\b` does not know letters with accents. */
+const WORD = /\p{L}[\p{L}\p{M}]*/gu;
+/** The same, and an apostrophe between two letters belongs to it. */
+const NAME_WORD = /\p{L}(?:[\p{L}\p{M}]|['\u2019\u2018\u00b4\u0060](?=\p{L}))*/gu;
 
 const CODE_NAME = /^(?:Aluno\d+|Treinador)$/;
 
@@ -104,16 +109,25 @@ export function trimEnd(text: string, characters: string): string {
   return text.slice(0, end);
 }
 
-/** A word is a whole row of letters with their accents. `\b` does not know letters with accents. */
+/** An apostrophe ends a word, so `d'Ana` has two. */
 export function findWords(text: string): Word[] {
+  return findAllWords(text, WORD);
+}
+
+/** For the search for names, in which `D'Angelo` is one word. In `folded` and `plain`, it is the same as `Dangelo`. */
+export function findNameWords(text: string): Word[] {
+  return findAllWords(text, NAME_WORD);
+}
+
+function findAllWords(text: string, pattern: RegExp): Word[] {
   let endBefore = 0;
-  return Array.from(text.matchAll(/\p{L}[\p{L}\p{M}]*/gu), ({ 0: raw, index: start }) => {
+  return Array.from(text.matchAll(pattern), ({ 0: raw, index: start }) => {
     const before = text.slice(endBefore, start);
-    const joined = /^(?:[ -]{1,2}|['\u2019])$/.test(before);
+    const joined = /^[ -]{1,2}$/.test(before) || (before.length === 1 && APOSTROPHE.test(before));
     endBefore = start + raw.length;
     // `fold` has to keep an accent that is a character of its own. Here it can go.
-    const folded = withoutMarks(fold(raw));
-    return { start, end: endBefore, raw, folded, plain: toPlain(folded), joined, before };
+    const folded = withoutMarks(fold(raw)).split(APOSTROPHE).join('');
+    return { start, end: endBefore, raw, folded, plain: toPlain(folded), joined };
   });
 }
 

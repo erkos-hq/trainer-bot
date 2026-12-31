@@ -4,8 +4,9 @@ import { findAddresses, findCnpjWithLetters, findPixCodes, findRandomKeys } from
 import { findHealthDetails } from './health-details.ts';
 import { codeName, createPeople, findNames, findUsernames, nameToSave, TRAINER, type Person, type Student, type Trainer } from './names.ts';
 import { findKnownNumbers, findLongNumbers, findSingleDigits } from './numbers.ts';
-import { findWords, fold, makeUniform, mergeMarks, replaceMarks, type HiddenPerson, type Mark, type Span, type Word } from './text.ts';
+import { findNameWords, findWords, fold, makeUniform, mergeMarks, replaceMarks, type HiddenPerson, type Mark, type Span, type Word } from './text.ts';
 
+export { RefusedError } from './names.ts';
 export type { Student, Trainer } from './names.ts';
 export type { HiddenPerson } from './text.ts';
 
@@ -51,7 +52,7 @@ const STOPPED = 'the cleaning stopped with an error';
 const MOST_CHARACTERS = 10_000;
 
 /** A username in Telegram, without the @. With anything else, no mention of the bot would be found. */
-const BOT_USERNAME = /^\w+$/;
+const BOT_USERNAME = /^[A-Za-z]\w*$/;
 
 const REMOVED = '[removido]';
 /** The word `Treinador`, so that nobody can type the code name of the trainer. */
@@ -73,19 +74,21 @@ const OTHER_PLACEHOLDER = /\[(?:SAUDE|NUMERO)\]/g;
 
 /**
  * One cleaning is enough for all chats. A mistake in the list of people is an error here, and not when a message arrives.
- * `bot` is the username of the bot in Telegram, without the @.
+ * It is a `RefusedError` if a name, a nickname or a username may not be registered. `bot` is the username of the bot in
+ * Telegram, without the @.
  */
 export function createCleaning(trainer: Trainer, registered: readonly Student[], bot: string): Cleaning {
   if (!BOT_USERNAME.test(bot)) throw new Error('the username of the bot is not allowed');
-  const people = createPeople(trainer, registered);
+  const people = createPeople(trainer, registered, bot);
   const numbers = new Set(registered.map(({ number }) => number));
   const byCodeName = new Map(people.map((person) => [person.code, person]));
   const savedNames = new Map(people.map((person) => [person.code, nameToSave(person, people, person.student?.name ?? trainer.name)]));
 
   return {
     clean: (original, here) => {
-      if (!here.every((number) => numbers.has(number))) return { cleaned: false, reason: NOT_REGISTERED };
       try {
+        // This stands in the `try` too, because a caller can forget the list.
+        if (!here.every((number) => numbers.has(number))) return { cleaned: false, reason: NOT_REGISTERED };
         // A new list each time, because all chats use the other one.
         const peopleNow = people.map((person) => ({ ...person, here: person.student === null || here.includes(person.student.number) }));
         return cleanText(original, peopleNow, bot);
@@ -131,6 +134,9 @@ function findMarks(text: string, people: readonly Person[], bot: string): Mark[]
     ...findTyped(folded, TYPED_CODE_NAME).map((mark) => ({ ...mark, possible: [] })),
     ...findTyped(folded, TYPED_PLACEHOLDER),
     ...findOrdinaryTrainer(words),
+    // Twice, because the apostrophe is a part of the name in `D'Angelo`, but not in `d'Ana`. If both find a name with the
+    // same number of words, the first one counts.
+    ...findNames(people, findNameWords(text), text),
     ...findNames(people, words, text),
     ...findLongNumbers(text),
     ...findHealthDetails(words),
