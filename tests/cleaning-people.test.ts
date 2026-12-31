@@ -237,6 +237,35 @@ describe('a username', () => {
   });
 });
 
+// "After an @", point 4: the rules under "Who is meant" apply there too, so the longest name wins. A later part of a name
+// with an apostrophe is a part of the name, as it is without the @.
+describe('a name after an @ with an apostrophe in a later part', () => {
+  const students: Student[] = [ANA, { number: 12, name: "Ana D'Ávila", nicknames: [] }];
+  const chats = [
+    { where: 'only the other Ana is in the chat', here: [7], claude: '[removido] cancelou', people: [[]] },
+    { where: 'only she is in the chat', here: [12], claude: 'Aluno12 cancelou', people: [] },
+    { where: 'both are in the chat', here: [7, 12], claude: 'Aluno12 cancelou', people: [] },
+  ];
+
+  describe.each(chats)('if $where', ({ here, claude, people }) => {
+    it.each(["@Ana D'Ávila cancelou", '@Ana D\u2019Ávila cancelou', "@ana d'avila cancelou"])('is the longest name: %s', (message) => {
+      expect(chatWith(students, here).clean(message)).toEqual(result(claude, ...people));
+    });
+  });
+
+  it('is the longest name for any surname and any of the five signs', async () => {
+    const letters = fc.string({ unit: fc.constantFrom('w', 'x', 'y', 'z', 'ý', 'ź'), minLength: 2, maxLength: 6 });
+    const sign = fc.constantFrom("'", '\u2019', '\u2018', '\u00b4', '`');
+    await fc.assert(
+      fc.property(letters, sign, fc.constantFrom(...chats), (rest, apostrophe, { here, claude, people }) => {
+        const surname = `D${apostrophe}${capital(rest)}`;
+        const { clean } = chatWith([ANA, { number: 12, name: `Ana ${surname}`, nicknames: [] }], here);
+        expect(clean(`@Ana ${surname} cancelou`)).toEqual(result(claude, ...people));
+      }),
+    );
+  });
+});
+
 // S44 and CUJ 13: nobody has registered the username, so it can be everybody of the chat who has no registered username.
 describe('a username that nobody has registered', () => {
   it.each([
